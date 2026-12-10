@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Projects | The Planner</title>
+    <link href="./output.css" rel="stylesheet">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Vazirmatn:wght@400;500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+    <main class="projects-page">
+        <div class="page-toolbar">
+            <nav class="page-nav" aria-label="Planner pages">
+                <a class="page-nav-link" href="index.html">Today</a>
+                <a class="page-nav-link is-active" href="projects.html" aria-current="page">Projects</a>
+            </nav>
+            <div class="data-tools">
+                <span class="data-storage-note">Saved in this browser</span>
+                <button id="export-backup" class="data-tool-button" type="button">Export backup</button>
+                <button id="choose-backup" class="data-tool-button" type="button">Import backup</button>
+                <input id="import-backup" type="file" accept="application/json,.json" hidden>
+                <span id="backup-status" class="backup-status" role="status" aria-live="polite"></span>
+            </div>
+        </div>
+
+        <header class="projects-page-header">
+            <div>
+                <p class="projects-eyebrow">YOUR STUDY SPACE</p>
+                <h1 class="projects-title">Projects</h1>
+                <p class="projects-intro">Choose a planning style for each project, set daily targets, and review your study history.</p>
+            </div>
+            <a class="projects-back-link" href="index.html">Back to today</a>
+        </header>
+
+        <p id="projects-status" class="save-status" role="status" aria-live="polite"></p>
+
+        <div class="projects-layout">
+            <section class="planner-card project-editor-card">
+                <header class="planner-card-header">
+                    <div>
+                        <h2 class="planner-heading">Project details</h2>
+                        <p class="planner-hint">Create a project or update the selected one</p>
+                    </div>
+                    <button id="new-project-button" class="secondary-button" type="button">New project</button>
+                </header>
+                <label class="project-field">
+                    <span>Choose project</span>
+                    <select id="project-select" aria-label="Choose a project"></select>
+                </label>
+                <form id="project-form" class="project-form">
+                    <label class="project-field">
+                        <span>Project name</span>
+                        <input id="project-name" type="text" maxlength="80" placeholder="e.g. Computer networking" required>
+                    </label>
+                    <label class="project-field">
+                        <span>Planning style</span>
+                        <select id="project-planning-type">
+                            <option value="reading">Reading · page ranges</option>
+                            <option value="course">Course · lessons and modules</option>
+                            <option value="build">Build · milestones and tasks</option>
+                        </select>
+                    </label>
+                    <label class="project-field">
+                        <span>Description</span>
+                        <textarea id="project-description" maxlength="1200" rows="4" placeholder="What is this project about?"></textarea>
+                    </label>
+                    <label class="project-field">
+                        <span>Timeline color</span>
+                        <span class="project-color-control">
+                            <input id="project-hue" type="range" min="0" max="359" value="245">
+                            <span id="project-color-swatch" class="project-color-swatch" aria-hidden="true"></span>
+                        </span>
+                        <span class="project-field-hint">Choose any hue; the timeline uses a softened shade that fits the planner.</span>
+                    </label>
+                    <button id="save-project-button" type="submit">Create project</button>
+                </form>
+            </section>
+
+            <section class="planner-card target-card">
+                <header>
+                    <h2 id="target-heading" class="planner-heading">Daily target</h2>
+                    <p id="target-description" class="planner-hint">Set the pages you want to cover on a particular day.</p>
+                </header>
+                <form id="target-form" class="target-form">
+                    <label class="project-field">
+                        <span>Target date</span>
+                        <input id="target-date" type="date" required>
+                    </label>
+                    <div id="target-page-fields" class="target-page-fields">
+                        <label class="project-field">
+                            <span>From page</span>
+                            <input id="target-page-from" type="number" min="1" inputmode="numeric">
+                        </label>
+                        <label class="project-field">
+                            <span>To page</span>
+                            <input id="target-page-to" type="number" min="1" inputmode="numeric">
+                        </label>
+                    </div>
+                    <label class="project-field">
+                        <span id="target-focus-label">Reading focus (optional)</span>
+                        <input id="target-focus" type="text" maxlength="180" placeholder="e.g. Routing fundamentals">
+                    </label>
+                    <button id="save-target-button" type="submit">Save target</button>
+                </form>
+                <p id="target-status" class="planner-hint" role="status" aria-live="polite"></p>
+            </section>
+
+            <section class="planner-card project-history-card">
+                <header class="planner-card-header">
+                    <div>
+                        <h2 class="planner-heading">Study history</h2>
+                        <p id="history-summary" class="planner-hint">Choose a project to see its study sessions.</p>
+                    </div>
+                </header>
+                <ul id="project-history" class="planner-list project-history-list" aria-label="Project study history"></ul>
+            </section>
+        </div>
+    </main>
+    <script src="projects.js"></script>
+    <script src="backup.js"></script>
+</body>
+</html>
