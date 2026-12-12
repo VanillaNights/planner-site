@@ -36,7 +36,17 @@ for (let hour = 0; hour < 24; hour++) {
         `;
 
         slot.addEventListener("click", () => {
-            console.log("Selected slot:", slotIndex);
+            const slotStartMinute = slotIndex * 15;
+            const session = plannerData.studySessions.find(item => {
+                const [startHour, startMinute] = item.startTime.split(":").map(Number);
+                const [endHour, endMinute] = item.endTime.split(":").map(Number);
+                return startHour * 60 + startMinute <= slotStartMinute &&
+                    slotStartMinute < endHour * 60 + endMinute;
+            });
+            if (session) {
+                const project = projects.find(item => item.id === session.projectId);
+                openStudyNotesPopover(slot, session, project);
+            }
         });
 
         row.appendChild(slot);
@@ -48,6 +58,111 @@ for (let hour = 0; hour < 24; hour++) {
 
 const dailyTimeline = document.getElementById("dailyTimeline");
 const sixAmRow = timeSlots.querySelector('[data-hour="6"]');
+const studyNotesPopover = document.createElement("div");
+studyNotesPopover.className = "study-notes-popover";
+studyNotesPopover.hidden = true;
+studyNotesPopover.setAttribute("role", "dialog");
+studyNotesPopover.setAttribute("aria-label", "Study session notes");
+document.body.appendChild(studyNotesPopover);
+let activeStudyNoteAnchor = null;
+
+function closeStudyNotesPopover(restoreFocus = false) {
+    if (studyNotesPopover.hidden) {
+        return;
+    }
+
+    const anchor = activeStudyNoteAnchor;
+    studyNotesPopover.hidden = true;
+    studyNotesPopover.replaceChildren();
+    activeStudyNoteAnchor = null;
+    if (anchor && anchor.isConnected) {
+        anchor.setAttribute("aria-expanded", "false");
+    }
+    if (restoreFocus && anchor && anchor.isConnected) {
+        anchor.focus();
+    }
+}
+
+document.addEventListener("pointerdown", event => {
+    if (
+        !studyNotesPopover.hidden &&
+        !studyNotesPopover.contains(event.target) &&
+        event.target !== activeStudyNoteAnchor
+    ) {
+        closeStudyNotesPopover();
+    }
+});
+document.addEventListener("keydown", event => {
+    if (event.key === "Escape" && !studyNotesPopover.hidden) {
+        closeStudyNotesPopover(true);
+    }
+});
+window.addEventListener("resize", () => closeStudyNotesPopover());
+window.addEventListener("scroll", () => closeStudyNotesPopover(), true);
+
+function openStudyNotesPopover(anchor, session, project) {
+    closeStudyNotesPopover();
+    activeStudyNoteAnchor = anchor;
+    anchor.setAttribute("aria-haspopup", "dialog");
+    anchor.setAttribute("aria-expanded", "true");
+    studyNotesPopover.style.setProperty("--project-hue", project ? project.hue : 245);
+
+    const heading = document.createElement("strong");
+    const time = document.createElement("span");
+    const note = document.createElement("p");
+    const actions = document.createElement("div");
+    heading.className = "study-notes-popover-title";
+    heading.textContent = project ? project.name : "Study session";
+    time.className = "study-notes-popover-time";
+    time.textContent = `${session.startTime}-${session.endTime}`;
+    note.className = "study-notes-popover-text";
+    note.textContent = [
+        session.planningType === "reading" && session.pagesFrom && session.pagesTo
+            ? `Pages ${session.pagesFrom}-${session.pagesTo}. `
+            : "",
+        session.notes
+    ].join("");
+    note.dir = "auto";
+    actions.className = "study-notes-popover-actions";
+
+    const editButton = createEditButton(() => {
+        closeStudyNotesPopover();
+        beginStudySessionEdit(session);
+    }, "study session");
+    const deleteButton = document.createElement("button");
+    deleteButton.type = "button";
+    deleteButton.className = "planner-remove-button";
+    deleteButton.textContent = "Delete";
+    deleteButton.setAttribute("aria-label", "Delete study session");
+    deleteButton.addEventListener("click", () => {
+        closeStudyNotesPopover();
+        removeStudySession(session.id);
+    });
+    const closeButton = document.createElement("button");
+    closeButton.type = "button";
+    closeButton.className = "planner-remove-button";
+    closeButton.textContent = "Close";
+    closeButton.addEventListener("click", () => closeStudyNotesPopover(true));
+    actions.append(editButton, deleteButton, closeButton);
+    studyNotesPopover.append(heading, time, note, actions);
+    studyNotesPopover.hidden = false;
+
+    const anchorBounds = anchor.getBoundingClientRect();
+    const popoverBounds = studyNotesPopover.getBoundingClientRect();
+    const margin = 8;
+    const left = Math.max(
+        margin,
+        Math.min(anchorBounds.left, window.innerWidth - popoverBounds.width - margin)
+    );
+    const belowTop = anchorBounds.bottom + margin;
+    const top = belowTop + popoverBounds.height <= window.innerHeight - margin
+        ? belowTop
+        : Math.max(margin, anchorBounds.top - popoverBounds.height - margin);
+    studyNotesPopover.style.left = `${left}px`;
+    studyNotesPopover.style.top = `${top}px`;
+    closeButton.focus();
+}
+
 requestAnimationFrame(() => {
     dailyTimeline.scrollTop =
         sixAmRow.getBoundingClientRect().top - dailyTimeline.getBoundingClientRect().top;
@@ -56,30 +171,202 @@ requestAnimationFrame(() => {
 // SHOW TODAY'S DATE AND CURRENT TIME
 const dateElement = document.getElementById("current-date");
 const timeElement = document.getElementById("current-time");
+const jalaliDateButton = document.getElementById("planner-date-button");
+const gregorianDateOutput = document.getElementById("planner-date-gregorian");
+const jalaliCalendar = document.getElementById("planner-date-picker");
+const jalaliCalendarHeading = document.getElementById("jalali-calendar-heading");
+const jalaliCalendarWeekdays = document.getElementById("jalali-calendar-weekdays");
+const jalaliCalendarDays = document.getElementById("jalali-calendar-days");
+const previousJalaliMonthButton = document.getElementById("jalali-calendar-previous");
+const nextJalaliMonthButton = document.getElementById("jalali-calendar-next");
+const todayButton = document.getElementById("today-button");
+const jalaliDateFormatter = new Intl.DateTimeFormat("fa-IR-u-ca-persian", {
+    year: "numeric",
+    month: "long",
+    day: "numeric"
+});
+const jalaliMonthFormatter = new Intl.DateTimeFormat("fa-IR-u-ca-persian", {
+    year: "numeric",
+    month: "long"
+});
+const jalaliPartsFormatter = new Intl.DateTimeFormat("en-US-u-ca-persian-nu-latn", {
+    year: "numeric",
+    month: "numeric",
+    day: "numeric"
+});
+
+function localDateKey(date) {
+    return [
+        date.getFullYear(),
+        String(date.getMonth() + 1).padStart(2, "0"),
+        String(date.getDate()).padStart(2, "0")
+    ].join("-");
+}
+
+function isValidDateKey(value) {
+    if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+        return false;
+    }
+
+    return localDateKey(new Date(`${value}T00:00:00`)) === value;
+}
+
+function getJalaliParts(date) {
+    const parts = jalaliPartsFormatter.formatToParts(date);
+    return {
+        year: Number(parts.find(part => part.type === "year").value),
+        month: Number(parts.find(part => part.type === "month").value),
+        day: Number(parts.find(part => part.type === "day").value)
+    };
+}
+
+function getJalaliMonthStart(date) {
+    const monthStart = new Date(date);
+    for (let offset = 0; offset < 32; offset += 1) {
+        if (getJalaliParts(monthStart).day === 1) {
+            return monthStart;
+        }
+        monthStart.setDate(monthStart.getDate() - 1);
+    }
+
+    throw new Error("Could not find the start of the selected Persian calendar month.");
+}
+
+const todayKey = localDateKey(new Date());
+const requestedDayKey = new URLSearchParams(window.location.search).get("date");
+const dayKey = isValidDateKey(requestedDayKey) ? requestedDayKey : todayKey;
+const selectedDate = new Date(`${dayKey}T00:00:00`);
+let visibleCalendarDate = new Date(selectedDate);
+todayButton.hidden = dayKey === todayKey;
+
+function navigateToDate(date) {
+    const selectedDayKey = localDateKey(date);
+    const url = new URL(window.location.href);
+    if (selectedDayKey === todayKey) {
+        url.searchParams.delete("date");
+    } else {
+        url.searchParams.set("date", selectedDayKey);
+    }
+    window.location.assign(url.href);
+}
+
+todayButton.addEventListener("click", () => {
+    const url = new URL(window.location.href);
+    url.searchParams.delete("date");
+    window.location.assign(url.href);
+});
+
+function renderJalaliCalendarWeekdays() {
+    jalaliCalendarWeekdays.replaceChildren();
+    const saturday = new Date(2026, 11, 12);
+    const weekdayFormatter = new Intl.DateTimeFormat("fa-IR", { weekday: "short" });
+    for (let weekday = 0; weekday < 7; weekday += 1) {
+        const label = document.createElement("span");
+        label.textContent = weekdayFormatter.format(saturday);
+        jalaliCalendarWeekdays.appendChild(label);
+        saturday.setDate(saturday.getDate() + 1);
+    }
+}
+
+function renderJalaliCalendar() {
+    const monthStart = getJalaliMonthStart(visibleCalendarDate);
+    const monthParts = getJalaliParts(monthStart);
+    const dayOffset = (monthStart.getDay() + 1) % 7;
+    const gridStart = new Date(monthStart);
+    gridStart.setDate(gridStart.getDate() - dayOffset);
+    jalaliCalendarHeading.textContent = jalaliMonthFormatter.format(monthStart);
+    jalaliCalendarDays.replaceChildren();
+
+    for (let index = 0; index < 42; index += 1) {
+        const date = new Date(gridStart);
+        date.setDate(gridStart.getDate() + index);
+        const parts = getJalaliParts(date);
+        const isCurrentMonth = parts.year === monthParts.year && parts.month === monthParts.month;
+        const dateKey = localDateKey(date);
+        const dayButton = document.createElement("button");
+
+        dayButton.type = "button";
+        dayButton.className = "jalali-calendar-day";
+        dayButton.textContent = new Intl.NumberFormat("fa-IR").format(parts.day);
+        dayButton.setAttribute("aria-label", jalaliDateFormatter.format(date));
+        dayButton.setAttribute("aria-pressed", String(dateKey === dayKey));
+        dayButton.title = dateKey;
+        if (!isCurrentMonth) {
+            dayButton.classList.add("is-outside-month");
+        }
+        if (dateKey === dayKey) {
+            dayButton.classList.add("is-selected");
+        }
+        if (dateKey === todayKey) {
+            dayButton.classList.add("is-today");
+        }
+        dayButton.addEventListener("click", () => navigateToDate(date));
+        jalaliCalendarDays.appendChild(dayButton);
+    }
+}
+
+function setJalaliCalendarOpen(isOpen) {
+    jalaliCalendar.hidden = !isOpen;
+    jalaliDateButton.setAttribute("aria-expanded", String(isOpen));
+    if (isOpen) {
+        visibleCalendarDate = new Date(selectedDate);
+        renderJalaliCalendar();
+    }
+}
+
+jalaliDateButton.addEventListener("click", () => {
+    setJalaliCalendarOpen(jalaliCalendar.hidden);
+});
+previousJalaliMonthButton.addEventListener("click", () => {
+    const previousMonth = getJalaliMonthStart(visibleCalendarDate);
+    previousMonth.setDate(previousMonth.getDate() - 1);
+    visibleCalendarDate = previousMonth;
+    renderJalaliCalendar();
+});
+nextJalaliMonthButton.addEventListener("click", () => {
+    const nextMonth = getJalaliMonthStart(visibleCalendarDate);
+    nextMonth.setDate(nextMonth.getDate() + 35);
+    visibleCalendarDate = nextMonth;
+    renderJalaliCalendar();
+});
+jalaliCalendar.addEventListener("keydown", event => {
+    if (event.key === "Escape") {
+        setJalaliCalendarOpen(false);
+        jalaliDateButton.focus();
+    }
+});
+document.addEventListener("click", event => {
+    if (!jalaliCalendar.hidden &&
+        !jalaliCalendar.contains(event.target) &&
+        !jalaliDateButton.contains(event.target)) {
+        setJalaliCalendarOpen(false);
+    }
+});
+
+renderJalaliCalendarWeekdays();
 
 function updateDateAndTime() {
     const now = new Date();
-    dateElement.textContent = now.toLocaleDateString("fa-IR", {
+    jalaliDateButton.textContent = jalaliDateFormatter.format(selectedDate);
+    gregorianDateOutput.textContent = dayKey;
+    dateElement.textContent = selectedDate.toLocaleDateString("fa-IR", {
         weekday: "long",
         year: "numeric",
         month: "long",
         day: "numeric"
     });
-    timeElement.textContent = now.toLocaleTimeString("fa-IR", {
-        hour: "2-digit",
-        minute: "2-digit"
-    });
+    timeElement.hidden = dayKey !== todayKey;
+    if (!timeElement.hidden) {
+        timeElement.textContent = now.toLocaleTimeString("fa-IR", {
+            hour: "2-digit",
+            minute: "2-digit"
+        });
+    }
 }
 
 updateDateAndTime();
 setInterval(updateDateAndTime, 60_000);
 
-const now = new Date();
-const dayKey = [
-    now.getFullYear(),
-    String(now.getMonth() + 1).padStart(2, "0"),
-    String(now.getDate()).padStart(2, "0")
-].join("-");
 const storageKey = `planner-day:${dayKey}`;
 const projectsStorageKey = "planner-projects";
 const saveStatus = document.getElementById("save-status");
@@ -91,19 +378,33 @@ const projectDailyTargets = document.getElementById("project-daily-targets");
 const projectTargetList = document.getElementById("project-target-list");
 const tasksList = document.getElementById("tasks-list");
 const notesInput = document.getElementById("notes-text");
+const notesForm = document.getElementById("notes-form");
+const notesDialog = document.getElementById("notes-editor");
+const addNoteButton = document.getElementById("add-note-button");
+const notesList = document.getElementById("notes-list");
+const notesSaveButton = document.getElementById("notes-save-button");
+const notesCancelEditButton = document.getElementById("notes-cancel-edit");
+const notesEditorHeading = document.getElementById("notes-editor-heading");
+const notesEditorStatus = document.getElementById("notes-editor-status");
 const studySessionForm = document.getElementById("study-session-form");
 const studyProjectSelect = document.getElementById("study-project");
 const studySessionList = document.getElementById("study-session-list");
 const studyLogStatus = document.getElementById("study-log-status");
 const studyTargetHint = document.getElementById("study-target-hint");
 const studyTotal = document.getElementById("study-total");
+const selectedDayAriaLabel = dayKey === todayKey ? "today" : dayKey;
+agendaList.setAttribute("aria-label", `Agenda for ${selectedDayAriaLabel}`);
+goalsList.setAttribute("aria-label", `Goals for ${selectedDayAriaLabel}`);
+tasksList.setAttribute("aria-label", `Tasks for ${selectedDayAriaLabel}`);
+studySessionList.setAttribute("aria-label", `Study sessions for ${selectedDayAriaLabel}`);
 
 const plannerData = {
     agenda: [],
     goals: [],
     tasks: [],
-    notes: "",
-    studySessions: []
+    notes: [],
+    studySessions: [],
+    cancelledClassSchedules: []
 };
 let projects = [];
 const agendaColorHues = {
@@ -117,6 +418,7 @@ const defaultAgendaColor = "indigo";
 let editingAgendaIndex = null;
 let editingChecklistEntry = null;
 let editingStudySessionId = null;
+let editingNoteId = null;
 
 function setSaveStatus(message, isError) {
     saveStatus.textContent = message;
@@ -131,8 +433,35 @@ function isChecklist(value) {
     );
 }
 
+function isNoteList(value) {
+    return Array.isArray(value) && value.every(note =>
+        note &&
+        typeof note.id === "string" &&
+        typeof note.text === "string"
+    );
+}
+
 function isClockTime(value) {
     return typeof value === "string" && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value);
+}
+
+function isClassSchedule(schedule) {
+    return schedule &&
+        typeof schedule.id === "string" &&
+        Array.isArray(schedule.days) &&
+        schedule.days.length > 0 &&
+        schedule.days.every(day => Number.isInteger(day) && day >= 0 && day <= 6) &&
+        new Set(schedule.days).size === schedule.days.length &&
+        isValidDateKey(schedule.startDate) &&
+        isValidDateKey(schedule.endDate) &&
+        schedule.endDate >= schedule.startDate &&
+        isClockTime(schedule.startTime) &&
+        isClockTime(schedule.endTime) &&
+        schedule.endTime > schedule.startTime;
+}
+
+function isClassScheduleList(value) {
+    return Array.isArray(value) && value.every(isClassSchedule);
 }
 
 function getAgendaColorHue(color) {
@@ -150,7 +479,7 @@ function isProjectList(value) {
         project.hue <= 359 &&
         (
             typeof project.planningType === "undefined" ||
-            ["reading", "course", "build"].includes(project.planningType)
+            ["reading", "course", "build", "class"].includes(project.planningType)
         ) &&
         (
             typeof project.targets === "undefined" ||
@@ -175,6 +504,14 @@ function isProjectList(value) {
                     (typeof target.focus === "undefined" || typeof target.focus === "string")
                 )
             )
+        ) &&
+        (
+            typeof project.classSchedules === "undefined" ||
+            isClassScheduleList(project.classSchedules)
+        ) &&
+        (
+            typeof project.spacedRepetition === "undefined" ||
+            typeof project.spacedRepetition === "boolean"
         )
     );
 }
@@ -195,7 +532,8 @@ function loadProjects() {
     return parsed.map(project => ({
         ...project,
         planningType: project.planningType || "reading",
-        targets: project.targets || {}
+        targets: project.targets || {},
+        classSchedules: project.classSchedules || []
     }));
 }
 
@@ -210,8 +548,10 @@ function updateAgendaSummary() {
     const currentTimeText =
         `${String(currentTime.getHours()).padStart(2, "0")}:` +
         `${String(currentTime.getMinutes()).padStart(2, "0")}`;
-    const nextItem = sortedAgenda.find(item => item.time >= currentTimeText);
-    const countText = `${plannerData.agenda.length} ${plannerData.agenda.length === 1 ? "plan" : "plans"} today`;
+    const nextItem = dayKey === todayKey
+        ? sortedAgenda.find(item => item.time >= currentTimeText)
+        : null;
+    const countText = `${plannerData.agenda.length} ${plannerData.agenda.length === 1 ? "plan" : "plans"} ${dayKey === todayKey ? "today" : "on this date"}`;
 
     agendaSummary.textContent = nextItem
         ? `${countText}. Next: ${nextItem.time} ${nextItem.text}`
@@ -247,8 +587,8 @@ function updateGoalsSummary() {
 
     if (total === 0) {
         goalsSummary.textContent = projectTargets.length > 0
-            ? `${projectTargets.length} project ${projectTargets.length === 1 ? "target" : "targets"} today. ${projectTargets[0].project.name}: ${projectTargets[0].description}`
-            : "No goals yet. Expand to choose today's focus.";
+            ? `${projectTargets.length} project ${projectTargets.length === 1 ? "target" : "targets"} on this date. ${projectTargets[0].project.name}: ${projectTargets[0].description}`
+            : `No goals yet. Expand to ${dayKey === todayKey ? "choose today's focus" : "review this day's focus"}.`;
         return;
     }
 
@@ -257,7 +597,7 @@ function updateGoalsSummary() {
         ? `${completed} of ${total} goals complete. Next: ${nextGoal.text}`
         : `All ${total} goals complete.`;
     const targetText = projectTargets.length > 0
-        ? ` ${projectTargets.length} project ${projectTargets.length === 1 ? "target" : "targets"} today.`
+        ? ` ${projectTargets.length} project ${projectTargets.length === 1 ? "target" : "targets"} on this date.`
         : "";
     goalsSummary.textContent = `${goalsText}${targetText}`;
 }
@@ -288,6 +628,7 @@ function formatAgendaTime(entry) {
 }
 
 function renderTimelineAgenda() {
+    closeStudyNotesPopover();
     const eventsBySlot = timeSlotButtons.map(() => []);
 
     timeSlotButtons.forEach(slot => {
@@ -317,13 +658,34 @@ function renderTimelineAgenda() {
 
             return {
                 kind: "study",
+                session,
+                project,
                 startTime: session.startTime,
                 endTime: session.endTime,
                 title: project ? project.name : "Project",
                 detail: `${pageRange}${session.notes}`,
                 hue: project ? project.hue : 245
             };
-        })
+        }),
+        ...projects.flatMap(project =>
+            project.planningType === "class"
+                ? (project.classSchedules || [])
+                    .filter(schedule =>
+                        schedule.startDate <= dayKey &&
+                        dayKey <= schedule.endDate &&
+                        schedule.days.includes(selectedDate.getDay())
+                    )
+                    .map(schedule => ({
+                        kind: "class",
+                        scheduleId: schedule.id,
+                        startTime: schedule.startTime,
+                        endTime: schedule.endTime,
+                        title: project.name,
+                        hue: project.hue,
+                        cancelled: plannerData.cancelledClassSchedules.includes(schedule.id)
+                    }))
+                : []
+        )
     ];
 
     timelineItems.forEach(item => {
@@ -336,7 +698,10 @@ function renderTimelineAgenda() {
         const endMinutes = endHour * 60 + endMinute;
         const endSlot = Math.min(96, Math.ceil(endMinutes / 15));
 
-        for (let slotIndex = startSlot; slotIndex < Math.max(startSlot + 1, endSlot); slotIndex++) {
+        const lastSlot = item.cancelled
+            ? startSlot + 1
+            : Math.max(startSlot + 1, endSlot);
+        for (let slotIndex = startSlot; slotIndex < lastSlot; slotIndex++) {
             eventsBySlot[slotIndex].push(item);
         }
 
@@ -345,22 +710,95 @@ function renderTimelineAgenda() {
         const text = document.createElement("span");
         const startButton = timeSlotButtons[startSlot];
 
-        event.className = item.kind === "study"
+        event.className = item.kind === "study" || item.kind === "class"
             ? "timeline-event timeline-study-event"
             : "timeline-event";
+        if (item.kind === "class") {
+            event.classList.add("timeline-class-toggle");
+            event.setAttribute("role", "button");
+            event.tabIndex = 0;
+            event.setAttribute("aria-pressed", String(item.cancelled));
+            event.setAttribute(
+                "aria-label",
+                item.cancelled
+                    ? `${item.title}, ${item.startTime}-${item.endTime}, cancelled. Activate to restore class.`
+                    : `${item.title}, ${item.startTime}-${item.endTime}. Activate to mark cancelled.`
+            );
+            event.title = item.cancelled
+                ? "Cancelled class — click to restore"
+                : "Click to mark this class cancelled";
+            if (item.cancelled) {
+                event.classList.add("is-cancelled");
+            }
+            const toggleClassCancellation = eventClick => {
+                eventClick.stopPropagation();
+                const previousCancelled = plannerData.cancelledClassSchedules.slice();
+                if (item.cancelled) {
+                    plannerData.cancelledClassSchedules =
+                        plannerData.cancelledClassSchedules.filter(id => id !== item.scheduleId);
+                } else {
+                    plannerData.cancelledClassSchedules.push(item.scheduleId);
+                }
+                if (!savePlannerData()) {
+                    plannerData.cancelledClassSchedules = previousCancelled;
+                    renderTimelineAgenda();
+                    return;
+                }
+                renderTimelineAgenda();
+            };
+            event.addEventListener("click", toggleClassCancellation);
+            event.addEventListener("keydown", eventKey => {
+                if (eventKey.key === "Enter" || eventKey.key === " ") {
+                    eventKey.preventDefault();
+                    toggleClassCancellation(eventKey);
+                }
+            });
+        }
+        if (item.kind === "study") {
+            event.classList.add("timeline-study-note-trigger");
+            event.setAttribute("role", "button");
+            event.tabIndex = 0;
+            event.setAttribute("aria-haspopup", "dialog");
+            event.setAttribute("aria-expanded", "false");
+            event.setAttribute("aria-label", `${item.title}, ${item.startTime}-${item.endTime}. Show study notes and actions.`);
+            event.title = "Show study notes, edit, or delete";
+            const showStudyNotes = eventClick => {
+                eventClick.stopPropagation();
+                openStudyNotesPopover(event, item.session, item.project);
+            };
+            event.addEventListener("click", showStudyNotes);
+            event.addEventListener("keydown", eventKey => {
+                if (eventKey.key === "Enter" || eventKey.key === " ") {
+                    eventKey.preventDefault();
+                    showStudyNotes(eventKey);
+                }
+            });
+        }
         time.className = "timeline-event-time";
         time.dateTime = item.startTime;
-        time.textContent = `${item.startTime}${item.endTime ? `-${item.endTime}` : ""}`;
+        time.textContent = item.kind === "class"
+            ? `${item.startTime} - ${item.endTime}`
+            : `${item.startTime}${item.endTime ? `-${item.endTime}` : ""}`;
         text.className = "timeline-event-text";
-        text.textContent = item.title;
-        event.append(time, text);
-        if (item.detail) {
+        if (item.kind === "class") {
+            const label = document.createElement("strong");
+            label.className = "timeline-class-label";
+            label.textContent = "Class:";
+            text.append(label, document.createTextNode(` ${item.title}`));
+        } else {
+            text.textContent = item.title;
+        }
+        if (!item.cancelled) {
+            event.append(time);
+        }
+        event.append(text);
+        if (item.detail && item.kind !== "study" && item.kind !== "class") {
             const detail = document.createElement("span");
             detail.className = "timeline-event-detail";
             detail.textContent = item.detail;
             event.appendChild(detail);
         }
-        if (item.kind === "study") {
+        if (item.kind === "study" || item.kind === "class") {
             event.style.setProperty("--project-hue", item.hue);
         }
         startButton.appendChild(event);
@@ -382,12 +820,17 @@ function renderTimelineAgenda() {
         });
         const projectHues = [...new Set(
             events
-                .filter(item => item.kind === "study")
+                .filter(item =>
+                    (item.kind === "study" || item.kind === "class") && !item.cancelled
+                )
                 .map(item => item.hue)
         )];
         const eventHues = [...new Set(events.map(item => item.hue))];
 
-        slot.classList.add("has-event");
+        const onlyCancelledClasses = events.every(item => item.kind === "class" && item.cancelled);
+        if (!onlyCancelledClasses) {
+            slot.classList.add("has-event");
+        }
         if (!hasEventStart) {
             slot.classList.add("timeline-slot-continuation");
         }
@@ -395,11 +838,13 @@ function renderTimelineAgenda() {
             slot.classList.add("has-project-session");
             slot.style.setProperty("--slot-project-hue", projectHues[0]);
         }
-        if (eventHues.length > 1) {
+        if (onlyCancelledClasses) {
+            slot.style.removeProperty("background");
+        } else if (eventHues.length > 1) {
             const colorStops = eventHues.map((hue, index) => {
                 const start = index * 100 / eventHues.length;
                 const end = (index + 1) * 100 / eventHues.length;
-                return `hsl(${hue} 65% 50% / 0.16) ${start}% ${end}%`;
+                return `hsl(${hue} 50% 48% / 0.16) ${start}% ${end}%`;
             });
             slot.style.background = `linear-gradient(90deg, ${colorStops.join(", ")})`;
         } else if (projectHues.length === 0 && eventHues.length === 1) {
@@ -420,6 +865,9 @@ function loadPlannerData() {
     const parsed = JSON.parse(saved);
     const storedStudySessions = parsed && typeof parsed.studySessions !== "undefined"
         ? parsed.studySessions
+        : [];
+    const storedCancelledClasses = parsed && typeof parsed.cancelledClassSchedules !== "undefined"
+        ? parsed.cancelledClassSchedules
         : [];
     const validAgenda = Array.isArray(parsed && parsed.agenda) &&
         parsed.agenda.every(item =>
@@ -460,7 +908,7 @@ function loadPlannerData() {
                 typeof session.projectId === "string" &&
                 (
                     typeof session.planningType === "undefined" ||
-                    ["reading", "course", "build"].includes(session.planningType)
+                    ["reading", "course", "build", "class"].includes(session.planningType)
                 ) &&
                 isClockTime(session.startTime) &&
                 isClockTime(session.endTime) &&
@@ -475,8 +923,10 @@ function loadPlannerData() {
         !validAgenda ||
         !isChecklist(parsed.goals) ||
         !isChecklist(parsed.tasks) ||
-        typeof parsed.notes !== "string" ||
-        !validStudySessions
+        !(typeof parsed.notes === "string" || isNoteList(parsed.notes)) ||
+        !validStudySessions ||
+        !Array.isArray(storedCancelledClasses) ||
+        !storedCancelledClasses.every(id => typeof id === "string")
     ) {
         throw new Error("Saved planner data has an invalid format.");
     }
@@ -487,21 +937,26 @@ function loadPlannerData() {
     }));
     plannerData.goals = parsed.goals;
     plannerData.tasks = parsed.tasks;
-    plannerData.notes = parsed.notes;
+    plannerData.notes = typeof parsed.notes === "string"
+        ? parsed.notes.trim()
+            ? [{ id: `legacy-${dayKey}`, text: parsed.notes }]
+            : []
+        : parsed.notes;
     plannerData.studySessions = storedStudySessions.map(session => ({
         ...session,
         planningType: session.planningType || "reading"
     }));
+    plannerData.cancelledClassSchedules = storedCancelledClasses;
     return true;
 }
 
 function savePlannerData() {
     try {
         localStorage.setItem(storageKey, JSON.stringify(plannerData));
-        setSaveStatus("Saved in this browser for today.", false);
+        setSaveStatus(`Saved for ${dayKey} in this browser.`, false);
         return true;
     } catch (error) {
-        console.error("Could not save today's planner data.", error);
+        console.error(`Could not save planner data for ${dayKey}.`, error);
         setSaveStatus("Couldn't save changes. Check this browser's storage settings.", true);
         return false;
     }
@@ -515,17 +970,29 @@ function updateStudyTargetHint() {
         return;
     }
 
+    if (project.planningType === "class") {
+        const scheduledClasses = (project.classSchedules || []).filter(schedule =>
+            schedule.startDate <= dayKey &&
+            dayKey <= schedule.endDate &&
+            schedule.days.includes(selectedDate.getDay())
+        );
+        studyTargetHint.textContent = scheduledClasses.length
+            ? `Class scheduled ${scheduledClasses.map(schedule => `${schedule.startTime}-${schedule.endTime}`).join(", ")}.`
+            : "No class scheduled for this date.";
+        return;
+    }
+
     const target = project.targets[dayKey];
     if (project.planningType === "reading") {
         studyTargetHint.textContent = target && target.fromPage && target.toPage
-            ? `Today's target for ${project.name}: pages ${target.fromPage}-${target.toPage}${target.focus ? ` · ${target.focus}` : ""}.`
-            : `No reading target set for ${project.name} today. Set one on the Projects page.`;
+            ? `${dayKey === todayKey ? "Today's" : "This day's"} target for ${project.name}: pages ${target.fromPage}-${target.toPage}${target.focus ? ` · ${target.focus}` : ""}.`
+            : `No reading target set for ${project.name} ${dayKey === todayKey ? "today" : "on this date"}. Set one on the Projects page.`;
         return;
     }
 
     studyTargetHint.textContent = target && target.focus
-        ? `Today's target for ${project.name}: ${target.focus}`
-        : `No target set for ${project.name} today. Set one on the Projects page.`;
+        ? `${dayKey === todayKey ? "Today's" : "This day's"} target for ${project.name}: ${target.focus}`
+        : `No target set for ${project.name} ${dayKey === todayKey ? "today" : "on this date"}. Set one on the Projects page.`;
 }
 
 function updateStudyPlanningFields() {
@@ -537,7 +1004,9 @@ function updateStudyPlanningFields() {
         ? "What did you read?"
         : project.planningType === "course"
             ? "What did you watch or learn?"
-            : "What did you build or work on?";
+            : project.planningType === "class"
+                ? "What did you learn in class?"
+                : "What did you build or work on?";
 
     if (!isReading) {
         document.getElementById("study-page-from").value = "";
@@ -607,8 +1076,8 @@ function updateStudyTotal() {
         0
     );
     studyTotal.textContent = totalMinutes === 0
-        ? "No study time logged today"
-        : `${formatDuration(totalMinutes)} productive today`;
+        ? `No study time logged ${dayKey === todayKey ? "today" : "on this date"}`
+        : `${formatDuration(totalMinutes)} productive ${dayKey === todayKey ? "today" : "on this date"}`;
 }
 
 function renderStudySessions() {
@@ -621,9 +1090,9 @@ function renderStudySessions() {
     }
 
     plannerData.studySessions
-        .map((session, index) => ({ session, index }))
-        .sort((a, b) => a.session.startTime.localeCompare(b.session.startTime))
-        .forEach(({ session, index }) => {
+        .slice()
+        .sort((a, b) => a.startTime.localeCompare(b.startTime))
+        .forEach(session => {
             const project = projects.find(item => item.id === session.projectId);
             const item = document.createElement("li");
             const time = document.createElement("time");
@@ -649,25 +1118,32 @@ function renderStudySessions() {
             actions.className = "planner-item-actions";
             actions.append(
                 createEditButton(() => beginStudySessionEdit(session), "study session"),
-                createRemoveButton(() => {
-                    if (editingStudySessionId === session.id) {
-                        cancelStudySessionEdit();
-                    }
-                    const removedSession = plannerData.studySessions.splice(index, 1)[0];
-                    if (!savePlannerData()) {
-                        plannerData.studySessions.splice(index, 0, removedSession);
-                        renderStudySessions();
-                        return;
-                    }
-                    renderStudySessions();
-                    renderTimelineAgenda();
-                }, "study session")
+                createRemoveButton(() => removeStudySession(session.id), "study session")
             );
             item.append(time, details, actions);
             studySessionList.appendChild(item);
         });
 
     updateStudyTotal();
+}
+
+function removeStudySession(sessionId) {
+    const sessionIndex = plannerData.studySessions.findIndex(item => item.id === sessionId);
+    if (sessionIndex < 0) {
+        return;
+    }
+
+    if (editingStudySessionId === sessionId) {
+        cancelStudySessionEdit();
+    }
+    const removedSession = plannerData.studySessions.splice(sessionIndex, 1)[0];
+    if (!savePlannerData()) {
+        plannerData.studySessions.splice(sessionIndex, 0, removedSession);
+        renderStudySessions();
+        return;
+    }
+    renderStudySessions();
+    renderTimelineAgenda();
 }
 
 function beginStudySessionEdit(session) {
@@ -699,6 +1175,86 @@ function cancelStudySessionEdit() {
     document.getElementById("study-page-from").value = "";
     document.getElementById("study-page-to").value = "";
     studyLogStatus.textContent = "";
+}
+
+function addSpacedRepetitionTasks(session, project) {
+    if (
+        !project.spacedRepetition ||
+        project.planningType !== "reading" ||
+        !Number.isInteger(session.pagesFrom) ||
+        !Number.isInteger(session.pagesTo)
+    ) {
+        return { count: 0, error: null };
+    }
+
+    const intervals = [1, 3, 7, 14];
+    const changes = [];
+    try {
+        intervals.forEach(intervalDays => {
+            const reviewDate = new Date(`${dayKey}T00:00:00`);
+            reviewDate.setDate(reviewDate.getDate() + intervalDays);
+            const reviewDayKey = localDateKey(reviewDate);
+            const key = `planner-day:${reviewDayKey}`;
+            const previousValue = localStorage.getItem(key);
+            const dayData = previousValue === null
+                ? { agenda: [], goals: [], tasks: [], notes: "", studySessions: [] }
+                : JSON.parse(previousValue);
+            if (!dayData || typeof dayData !== "object" || Array.isArray(dayData)) {
+                throw new Error(`Saved planner data for ${reviewDayKey} has an invalid format.`);
+            }
+            if (typeof dayData.tasks === "undefined") {
+                dayData.tasks = [];
+            }
+            if (!isChecklist(dayData.tasks)) {
+                throw new Error(`The task list for ${reviewDayKey} has an invalid format.`);
+            }
+            if (dayData.tasks.some(task =>
+                task.review &&
+                task.review.sourceSessionId === session.id &&
+                task.review.intervalDays === intervalDays
+            )) {
+                return;
+            }
+
+            const pageDescription = `pages ${session.pagesFrom}-${session.pagesTo}`;
+            dayData.tasks.push({
+                id: `${session.id}-review-${intervalDays}`,
+                text: `Review ${pageDescription} · ${project.name} (${intervalDays}-day review)`,
+                done: false,
+                review: {
+                    projectId: project.id,
+                    sourceSessionId: session.id,
+                    intervalDays
+                }
+            });
+            changes.push({ key, previousValue, nextValue: JSON.stringify(dayData) });
+        });
+
+        const written = [];
+        try {
+            changes.forEach(change => {
+                localStorage.setItem(change.key, change.nextValue);
+                written.push(change);
+            });
+        } catch (error) {
+            written.reverse().forEach(change => {
+                try {
+                    if (change.previousValue === null) {
+                        localStorage.removeItem(change.key);
+                    } else {
+                        localStorage.setItem(change.key, change.previousValue);
+                    }
+                } catch (restoreError) {
+                    console.error(`Could not restore ${change.key} after review scheduling failed.`, restoreError);
+                }
+            });
+            throw error;
+        }
+        return { count: changes.length, error: null };
+    } catch (error) {
+        console.error("Could not schedule spaced-repetition reviews.", error);
+        return { count: 0, error };
+    }
 }
 
 function bindStudySessionForm() {
@@ -787,14 +1343,29 @@ function bindStudySessionForm() {
             return;
         }
         const wasEditing = editingIndex >= 0;
+        const reviewResult = wasEditing
+            ? { count: 0, error: null }
+            : addSpacedRepetitionTasks(session, project);
         editingStudySessionId = null;
         submitButton.textContent = "Log study session";
         cancelButton.hidden = true;
         renderStudySessions();
         renderTimelineAgenda();
-        studyLogStatus.textContent = wasEditing
-            ? "Study session updated in this browser."
-            : "Study session saved in this browser.";
+        studyLogStatus.classList.toggle("is-error", Boolean(reviewResult.error));
+        if (wasEditing) {
+            studyLogStatus.textContent = "Study session updated in this browser.";
+        } else if (reviewResult.error) {
+            studyLogStatus.textContent = "Study session saved, but spaced-repetition reviews couldn't be scheduled.";
+        } else if (reviewResult.count) {
+            studyLogStatus.textContent = `Study session saved; ${reviewResult.count} spaced-repetition reviews scheduled.`;
+        } else if (
+            project.spacedRepetition &&
+            (!Number.isInteger(pagesFrom) || !Number.isInteger(pagesTo))
+        ) {
+            studyLogStatus.textContent = "Study session saved. Add a page range to schedule spaced-repetition reviews.";
+        } else {
+            studyLogStatus.textContent = "Study session saved in this browser.";
+        }
         notesInput.value = "";
         pagesFromInput.value = "";
         pagesToInput.value = "";
@@ -1098,25 +1669,130 @@ workspaceToggle.addEventListener("click", () => {
     dailyMain.classList.toggle("workspace-collapsed", isExpanded);
 });
 
-notesInput.addEventListener("input", () => {
-    plannerData.notes = notesInput.value;
-    savePlannerData();
+function renderNotes() {
+    notesList.replaceChildren();
+    if (plannerData.notes.length === 0) {
+        createEmptyMessage(notesList, "No notes added yet.");
+        return;
+    }
+
+    plannerData.notes.forEach(note => {
+        const item = document.createElement("li");
+        const text = document.createElement("span");
+        const actions = document.createElement("span");
+        item.className = "planner-note-entry";
+        text.className = "planner-note-text";
+        text.textContent = note.text;
+        text.dir = "auto";
+        actions.className = "planner-item-actions";
+        actions.append(
+            createEditButton(() => {
+                openNoteEditor(note);
+            }, "note"),
+            createRemoveButton(() => {
+                const noteIndex = plannerData.notes.findIndex(item => item.id === note.id);
+                const removedNote = plannerData.notes.splice(noteIndex, 1)[0];
+                if (!savePlannerData()) {
+                    plannerData.notes.splice(noteIndex, 0, removedNote);
+                }
+                if (editingNoteId === note.id) {
+                    cancelNoteEdit();
+                }
+                renderNotes();
+            }, "note")
+        );
+        item.append(text, actions);
+        notesList.appendChild(item);
+    });
+}
+
+function openNoteEditor(note) {
+    editingNoteId = note ? note.id : null;
+    notesInput.value = note ? note.text : "";
+    notesSaveButton.textContent = note ? "Save changes" : "Save note";
+    notesEditorHeading.textContent = note ? "Edit note" : "Add a note";
+    notesEditorStatus.textContent = "";
+    if (!notesDialog.open) {
+        notesDialog.showModal();
+    }
+    notesInput.focus();
+}
+
+function resetNoteEditor() {
+    editingNoteId = null;
+    notesInput.value = "";
+    notesSaveButton.textContent = "Save note";
+    notesEditorHeading.textContent = "Add a note";
+    notesEditorStatus.textContent = "";
+}
+
+function cancelNoteEdit() {
+    resetNoteEditor();
+    if (notesDialog.open) {
+        notesDialog.close();
+    }
+}
+
+addNoteButton.addEventListener("click", () => openNoteEditor(null));
+notesCancelEditButton.addEventListener("click", cancelNoteEdit);
+notesDialog.addEventListener("cancel", resetNoteEditor);
+notesForm.addEventListener("submit", event => {
+    event.preventDefault();
+    const text = notesInput.value.trim();
+    if (!text) {
+        notesEditorStatus.textContent = "Write a note before saving.";
+        notesInput.focus();
+        return;
+    }
+
+    if (editingNoteId) {
+        const note = plannerData.notes.find(item => item.id === editingNoteId);
+        if (!note) {
+            cancelNoteEdit();
+            renderNotes();
+            return;
+        }
+        const previousText = note.text;
+        note.text = text;
+        if (!savePlannerData()) {
+            note.text = previousText;
+            notesEditorStatus.textContent = "Couldn't save this note. Check this browser's storage settings.";
+            renderNotes();
+            return;
+        }
+    } else {
+        const note = {
+            id: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
+            text
+        };
+        plannerData.notes.push(note);
+        if (!savePlannerData()) {
+            plannerData.notes.pop();
+            notesEditorStatus.textContent = "Couldn't save this note. Check this browser's storage settings.";
+            renderNotes();
+            return;
+        }
+    }
+
+    resetNoteEditor();
+    notesDialog.close();
+    renderNotes();
 });
 
 bindStudySessionForm();
 
 try {
     const hasSavedData = loadPlannerData();
-    notesInput.value = plannerData.notes;
+    renderNotes();
     setSaveStatus(
         hasSavedData
-            ? "Loaded this day's planner from this browser."
-            : "Autosaved here by day. Export a backup for a separate file copy.",
+            ? `Loaded planner data for ${dayKey} from this browser.`
+            : `No saved entries for ${dayKey}. New entries autosave here by date.`,
         false
     );
 } catch (error) {
-    console.error("Could not load today's planner data.", error);
-    setSaveStatus("Couldn't load saved data for today. Check this browser's storage settings.", true);
+    console.error(`Could not load planner data for ${dayKey}.`, error);
+    setSaveStatus(`Couldn't load saved data for ${dayKey}. Check this browser's storage settings.`, true);
 }
 
 try {

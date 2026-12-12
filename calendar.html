@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Calendar | The Planner</title>
+    <link href="./output.css" rel="stylesheet">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Vazirmatn:wght@400;500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+    <main class="calendar-page">
+        <div class="page-toolbar">
+            <nav class="page-nav" aria-label="Planner pages">
+                <a class="page-nav-link" href="index.html">Today</a>
+                <a class="page-nav-link" href="projects.html">Projects</a>
+                <a class="page-nav-link is-active" href="calendar.html" aria-current="page">Calendar</a>
+            </nav>
+            <div class="data-tools">
+                <span class="data-storage-note">Saved in this browser</span>
+                <button id="export-backup" class="data-tool-button" type="button">Export backup</button>
+                <button id="choose-backup" class="data-tool-button" type="button">Import backup</button>
+                <input id="import-backup" type="file" accept="application/json,.json" hidden>
+                <span id="backup-status" class="backup-status" role="status" aria-live="polite"></span>
+            </div>
+        </div>
+
+        <header class="calendar-page-header">
+            <div>
+                <p class="projects-eyebrow">YOUR PLANNER</p>
+                <h1 class="projects-title">Calendar</h1>
+                <p class="projects-intro">See your plans, study sessions, project targets, and class schedule by week or month.</p>
+            </div>
+            <div class="calendar-view-toggle" role="group" aria-label="Calendar view">
+                <button id="week-view-button" class="calendar-view-button" type="button" aria-pressed="true">Week</button>
+                <button id="month-view-button" class="calendar-view-button" type="button" aria-pressed="false">Month</button>
+            </div>
+        </header>
+
+        <section class="planner-card calendar-card" aria-labelledby="calendar-period-heading">
+            <div class="calendar-toolbar">
+                <button id="previous-period-button" class="secondary-button" type="button">Previous week</button>
+                <h2 id="calendar-period-heading" class="calendar-period-heading"></h2>
+                <button id="next-period-button" class="secondary-button" type="button">Next week</button>
+                <button id="calendar-today-button" class="secondary-button" type="button">Today</button>
+            </div>
+            <div id="calendar-weekday-headings" class="calendar-weekday-row" dir="rtl" hidden></div>
+            <div id="calendar-view" class="calendar-view"></div>
+            <p id="calendar-status" class="calendar-status" role="status" aria-live="polite"></p>
+        </section>
+    </main>
+    <script src="calendar.js"></script>
+    <script src="backup.js"></script>
+</body>
+</html>

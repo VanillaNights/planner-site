@@ -15,6 +15,7 @@
             <nav class="page-nav" aria-label="Planner pages">
                 <a class="page-nav-link" href="index.html">Today</a>
                 <a class="page-nav-link is-active" href="projects.html" aria-current="page">Projects</a>
+                <a class="page-nav-link" href="calendar.html">Calendar</a>
             </nav>
             <div class="data-tools">
                 <span class="data-storage-note">Saved in this browser</span>
@@ -29,7 +30,7 @@
             <div>
                 <p class="projects-eyebrow">YOUR STUDY SPACE</p>
                 <h1 class="projects-title">Projects</h1>
-                <p class="projects-intro">Choose a planning style for each project, set daily targets, and review your study history.</p>
+                <p class="projects-intro">Choose a planning style for each project, set daily targets or weekly class schedules, and review your study history.</p>
             </div>
             <a class="projects-back-link" href="index.html">Back to today</a>
         </header>
@@ -60,20 +61,32 @@
                             <option value="reading">Reading · page ranges</option>
                             <option value="course">Course · lessons and modules</option>
                             <option value="build">Build · milestones and tasks</option>
+                            <option value="class">Class · weekly schedule</option>
                         </select>
+                    </label>
+                    <label id="spaced-repetition-field" class="project-field project-option-field">
+                        <span class="project-option-label">
+                            <input id="project-spaced-repetition" type="checkbox">
+                            <span>Use spaced repetition for reading</span>
+                        </span>
+                        <span class="project-field-hint">Schedule reviews 1, 3, 7, and 14 days after a study session with a page range.</span>
                     </label>
                     <label class="project-field">
                         <span>Description</span>
                         <textarea id="project-description" maxlength="1200" rows="4" placeholder="What is this project about?"></textarea>
                     </label>
-                    <label class="project-field">
+                    <div class="project-field">
                         <span>Timeline color</span>
                         <span class="project-color-control">
-                            <input id="project-hue" type="range" min="0" max="359" value="245">
-                            <span id="project-color-swatch" class="project-color-swatch" aria-hidden="true"></span>
+                            <input id="project-hue" type="hidden" value="215">
+                            <span id="project-color-options" class="project-color-options" role="group" aria-label="Project color choices"></span>
+                            <span class="project-color-selection">
+                                <span id="project-color-swatch" class="project-color-swatch" aria-hidden="true"></span>
+                                <output id="project-color-name" aria-live="polite"></output>
+                            </span>
                         </span>
-                        <span class="project-field-hint">Choose any hue; the timeline uses a softened shade that fits the planner.</span>
-                    </label>
+                        <span class="project-field-hint">Choose one of eight muted colors for this project.</span>
+                    </div>
                     <button id="save-project-button" type="submit">Create project</button>
                 </form>
             </section>
@@ -86,7 +99,11 @@
                 <form id="target-form" class="target-form">
                     <label class="project-field">
                         <span>Target date</span>
-                        <input id="target-date" type="date" required>
+                        <span class="project-date-field">
+                            <button id="target-date-button" class="project-date-button" type="button" aria-haspopup="dialog" aria-expanded="false"></button>
+                            <span id="target-date-gregorian" class="project-date-gregorian"></span>
+                            <input id="target-date" class="project-date-storage" type="date" tabindex="-1" aria-hidden="true">
+                        </span>
                     </label>
                     <div id="target-page-fields" class="target-page-fields">
                         <label class="project-field">
@@ -104,6 +121,69 @@
                     </label>
                     <button id="save-target-button" type="submit">Save target</button>
                 </form>
+                <section id="shift-targets-panel" class="shift-targets-panel" aria-labelledby="shift-targets-heading" hidden>
+                    <h3 id="shift-targets-heading" class="planner-heading">Move future targets</h3>
+                    <p class="planner-hint">Move this project's targets on or after the selected target date. A positive number moves them later; a negative number moves them earlier. If a target already exists on a destination date, it will be replaced.</p>
+                    <form id="shift-targets-form" class="shift-targets-form">
+                        <label class="project-field" for="shift-targets-days">
+                            <span>Days to move</span>
+                            <input id="shift-targets-days" type="number" step="1" inputmode="numeric" placeholder="e.g. 3 or -3" required>
+                        </label>
+                        <button id="shift-targets-button" type="submit">Move targets</button>
+                    </form>
+                    <p id="shift-targets-status" class="planner-hint" role="status" aria-live="polite"></p>
+                </section>
+                <section id="class-schedule-panel" class="class-schedule-panel" aria-labelledby="class-schedule-heading" hidden>
+                    <h3 id="class-schedule-heading" class="planner-heading">Class meeting details</h3>
+                    <p class="planner-hint">Add one or more weekly meeting times. Sessions appear on the Today timeline during the selected date range.</p>
+                    <form id="class-schedule-form" class="target-form class-schedule-form">
+                        <div class="class-schedule-dates">
+                            <label class="project-field">
+                                <span>From date</span>
+                                <span class="project-date-field">
+                                    <button id="class-start-date-button" class="project-date-button" type="button" aria-haspopup="dialog" aria-expanded="false"></button>
+                                    <span id="class-start-date-gregorian" class="project-date-gregorian"></span>
+                                    <input id="class-start-date" class="project-date-storage" type="date" tabindex="-1" aria-hidden="true">
+                                </span>
+                            </label>
+                            <label class="project-field">
+                                <span>Through date</span>
+                                <span class="project-date-field">
+                                    <button id="class-end-date-button" class="project-date-button" type="button" aria-haspopup="dialog" aria-expanded="false"></button>
+                                    <span id="class-end-date-gregorian" class="project-date-gregorian"></span>
+                                    <input id="class-end-date" class="project-date-storage" type="date" tabindex="-1" aria-hidden="true">
+                                </span>
+                            </label>
+                        </div>
+                        <fieldset class="class-weekday-fieldset">
+                            <legend>Days of the week</legend>
+                            <div class="class-weekdays">
+                                <label class="class-weekday-option"><input type="checkbox" name="class-day" value="6"> Saturday</label>
+                                <label class="class-weekday-option"><input type="checkbox" name="class-day" value="0"> Sunday</label>
+                                <label class="class-weekday-option"><input type="checkbox" name="class-day" value="1"> Monday</label>
+                                <label class="class-weekday-option"><input type="checkbox" name="class-day" value="2"> Tuesday</label>
+                                <label class="class-weekday-option"><input type="checkbox" name="class-day" value="3"> Wednesday</label>
+                                <label class="class-weekday-option"><input type="checkbox" name="class-day" value="4"> Thursday</label>
+                                <label class="class-weekday-option"><input type="checkbox" name="class-day" value="5"> Friday</label>
+                            </div>
+                        </fieldset>
+                        <div class="class-schedule-times">
+                            <label class="project-field">
+                                <span>Start time</span>
+                                <input id="class-start-time" type="time" required>
+                            </label>
+                            <label class="project-field">
+                                <span>Finish time</span>
+                                <input id="class-end-time" type="time" required>
+                            </label>
+                        </div>
+                        <div class="class-schedule-actions">
+                            <button id="save-class-schedule-button" type="submit">Add schedule</button>
+                            <button id="cancel-class-schedule-edit" class="secondary-button" type="button" hidden>Cancel edit</button>
+                        </div>
+                    </form>
+                    <ul id="class-schedule-list" class="planner-list class-schedule-list" aria-label="Weekly class schedules"></ul>
+                </section>
                 <p id="target-status" class="planner-hint" role="status" aria-live="polite"></p>
             </section>
 

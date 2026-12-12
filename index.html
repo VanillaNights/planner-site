@@ -21,10 +21,31 @@
             <nav class="page-nav" aria-label="Planner pages">
                 <a class="page-nav-link is-active" href="index.html" aria-current="page">Today</a>
                 <a class="page-nav-link" href="projects.html">Projects</a>
+                <a class="page-nav-link" href="calendar.html">Calendar</a>
             </nav>
             <div class="data-tools">
+                <div class="data-day-picker">
+                    <div class="data-day-control">
+                        <span class="data-day-label">View day</span>
+                        <button id="planner-date-button" class="data-tool-button data-date-button" type="button" aria-haspopup="dialog" aria-controls="planner-date-picker" aria-expanded="false"></button>
+                    </div>
+                    <span class="data-gregorian-date">
+                        <span>Gregorian:</span>
+                        <output id="planner-date-gregorian" aria-label="Equivalent Gregorian date"></output>
+                    </span>
+                    <div id="planner-date-picker" class="jalali-calendar" role="dialog" aria-labelledby="jalali-calendar-heading" hidden>
+                        <div class="jalali-calendar-header">
+                            <button id="jalali-calendar-previous" class="calendar-month-button" type="button" aria-label="Previous Persian month">&lsaquo;</button>
+                            <h2 id="jalali-calendar-heading" class="jalali-calendar-heading"></h2>
+                            <button id="jalali-calendar-next" class="calendar-month-button" type="button" aria-label="Next Persian month">&rsaquo;</button>
+                        </div>
+                        <div id="jalali-calendar-weekdays" class="jalali-calendar-weekdays" dir="rtl"></div>
+                        <div id="jalali-calendar-days" class="jalali-calendar-days" dir="rtl"></div>
+                    </div>
+                </div>
+                <button id="today-button" class="data-tool-button" type="button" hidden>Today</button>
                 <button id="workspace-toggle" class="data-tool-button" type="button" aria-controls="workspace" aria-expanded="true">Hide panels</button>
-                <span class="data-storage-note">Saved in this browser</span>
+                <span class="data-storage-note">Saved in this browser by date</span>
                 <button id="export-backup" class="data-tool-button" type="button">Export backup</button>
                 <button id="choose-backup" class="data-tool-button" type="button">Import backup</button>
                 <input id="import-backup" type="file" accept="application/json,.json" hidden>
@@ -170,10 +191,24 @@
                     <header class="planner-card-header">
                         <div>
                             <h2 class="planner-heading">Notes</h2>
-                            <p class="planner-hint">Your notes are saved as you type</p>
+                            <p class="planner-hint">Add separate notes; edit or remove them anytime.</p>
                         </div>
+                        <button id="add-note-button" class="secondary-button notes-add-button" type="button">Add note</button>
                     </header>
-                    <textarea id="notes-text" class="planner-notes-input" placeholder="Write a note for today..." aria-label="Notes for today"></textarea>
+                    <ul id="notes-list" class="planner-list planner-notes-list" aria-label="Today's notes"></ul>
+                    <dialog id="notes-editor" class="notes-editor-dialog" aria-labelledby="notes-editor-heading">
+                        <form id="notes-form" class="notes-editor-form">
+                            <header class="notes-editor-header">
+                                <h2 id="notes-editor-heading" class="planner-heading">Add a note</h2>
+                            </header>
+                            <textarea id="notes-text" class="planner-notes-input notes-editor-input" maxlength="1200" rows="1" placeholder="Write your note..." aria-label="Note text" dir="auto"></textarea>
+                            <p id="notes-editor-status" class="notes-editor-status" role="status" aria-live="polite"></p>
+                            <div class="notes-editor-actions">
+                                <button id="notes-cancel-edit" class="secondary-button" type="button">Cancel</button>
+                                <button id="notes-save-button" type="submit">Save note</button>
+                            </div>
+                        </form>
+                    </dialog>
                 </section>
             </div>
         

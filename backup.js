@@ -40,6 +40,41 @@ function createBackup() {
     };
 }
 
+function isBackupDateKey(value) {
+    if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+        return false;
+    }
+
+    const date = new Date(`${value}T00:00:00`);
+    const localDate = [
+        date.getFullYear(),
+        String(date.getMonth() + 1).padStart(2, "0"),
+        String(date.getDate()).padStart(2, "0")
+    ].join("-");
+    return !Number.isNaN(date.getTime()) && localDate === value;
+}
+
+function isBackupClassSchedule(schedule) {
+    return schedule &&
+        typeof schedule.id === "string" &&
+        Array.isArray(schedule.days) &&
+        schedule.days.length > 0 &&
+        schedule.days.every(day => Number.isInteger(day) && day >= 0 && day <= 6) &&
+        new Set(schedule.days).size === schedule.days.length &&
+        isBackupDateKey(schedule.startDate) &&
+        isBackupDateKey(schedule.endDate) &&
+        schedule.endDate >= schedule.startDate &&
+        typeof schedule.startTime === "string" &&
+        /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(schedule.startTime) &&
+        typeof schedule.endTime === "string" &&
+        /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(schedule.endTime) &&
+        schedule.endTime > schedule.startTime;
+}
+
+function isBackupClassScheduleList(value) {
+    return Array.isArray(value) && value.every(isBackupClassSchedule);
+}
+
 function isBackupProjectList(value) {
     return Array.isArray(value) && value.every(project =>
         project &&
@@ -51,7 +86,7 @@ function isBackupProjectList(value) {
         project.hue <= 359 &&
         (
             typeof project.planningType === "undefined" ||
-            ["reading", "course", "build"].includes(project.planningType)
+            ["reading", "course", "build", "class"].includes(project.planningType)
         ) &&
         (
             typeof project.targets === "undefined" ||
@@ -76,6 +111,14 @@ function isBackupProjectList(value) {
                     (typeof target.focus === "undefined" || typeof target.focus === "string")
                 )
             )
+        ) &&
+        (
+            typeof project.classSchedules === "undefined" ||
+            isBackupClassScheduleList(project.classSchedules)
+        ) &&
+        (
+            typeof project.spacedRepetition === "undefined" ||
+            typeof project.spacedRepetition === "boolean"
         )
     );
 }
@@ -88,13 +131,24 @@ function isBackupChecklist(value) {
     );
 }
 
+function isBackupNotes(value) {
+    return typeof value === "string" || (
+        Array.isArray(value) &&
+        value.every(note =>
+            note &&
+            typeof note.id === "string" &&
+            typeof note.text === "string"
+        )
+    );
+}
+
 function isBackupStudySession(session) {
     return session &&
         typeof session.id === "string" &&
         typeof session.projectId === "string" &&
         (
             typeof session.planningType === "undefined" ||
-            ["reading", "course", "build"].includes(session.planningType)
+            ["reading", "course", "build", "class"].includes(session.planningType)
         ) &&
         typeof session.startTime === "string" &&
         /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(session.startTime) &&
@@ -134,10 +188,17 @@ function isBackupDay(value) {
         ) &&
         isBackupChecklist(value.goals) &&
         isBackupChecklist(value.tasks) &&
-        typeof value.notes === "string" &&
+        isBackupNotes(value.notes) &&
         (
             typeof value.studySessions === "undefined" ||
             (Array.isArray(value.studySessions) && value.studySessions.every(isBackupStudySession))
+        ) &&
+        (
+            typeof value.cancelledClassSchedules === "undefined" ||
+            (
+                Array.isArray(value.cancelledClassSchedules) &&
+                value.cancelledClassSchedules.every(id => typeof id === "string")
+            )
         );
 }
 
