@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Projects | The Planner</title>
+    <script src="./theme.js"></script>
     <link href="./output.css" rel="stylesheet">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -18,6 +19,8 @@
                 <a class="page-nav-link" href="calendar.html">Calendar</a>
             </nav>
             <div class="data-tools">
+                <button id="theme-toggle" class="data-tool-button theme-toggle" type="button" aria-label="Toggle night theme" aria-pressed="false">Night mode</button>
+                <span id="theme-status" class="theme-status" role="status" aria-live="polite"></span>
                 <span class="data-storage-note">Saved in this browser</span>
                 <button id="export-backup" class="data-tool-button" type="button">Export backup</button>
                 <button id="choose-backup" class="data-tool-button" type="button">Import backup</button>
@@ -30,7 +33,7 @@
             <div>
                 <p class="projects-eyebrow">YOUR STUDY SPACE</p>
                 <h1 class="projects-title">Projects</h1>
-                <p class="projects-intro">Choose a planning style for each project, set daily targets or weekly class schedules, and review your study history.</p>
+                <p class="projects-intro">Organize topics, plan daily reading, schedule study, and review your study hours by date.</p>
             </div>
             <a class="projects-back-link" href="index.html">Back to today</a>
         </header>
@@ -50,6 +53,34 @@
                     <span>Choose project</span>
                     <select id="project-select" aria-label="Choose a project"></select>
                 </label>
+                <section id="topic-planner" class="topic-planner" aria-labelledby="topic-planner-heading">
+                    <h3 id="topic-planner-heading" class="planner-heading">Topics and study checklist</h3>
+                    <p class="planner-hint">Build a nested subject outline, then schedule topics for specific dates.</p>
+                    <form id="topic-form" class="topic-form">
+                        <label class="project-field">
+                            <span>Topic name</span>
+                            <input id="topic-name" type="text" maxlength="120" placeholder="e.g. Unit 1: Animals" required>
+                        </label>
+                        <label class="project-field">
+                            <span>Inside topic (optional)</span>
+                            <select id="topic-parent"></select>
+                        </label>
+                        <button type="submit">Add topic</button>
+                    </form>
+                    <ul id="topic-outline" class="topic-outline" aria-label="Project topic outline"></ul>
+                    <form id="topic-plan-form" class="topic-plan-form">
+                        <label class="project-field">
+                            <span>Topic to study</span>
+                            <select id="topic-plan-topic" required></select>
+                        </label>
+                        <label class="project-field">
+                            <span>Study date</span>
+                            <input id="topic-plan-date" type="date" required>
+                        </label>
+                        <button type="submit">Add to checklist</button>
+                    </form>
+                    <ul id="topic-checklist" class="topic-checklist" aria-label="Scheduled topic checklist"></ul>
+                </section>
                 <form id="project-form" class="project-form">
                     <label class="project-field">
                         <span>Project name</span>
@@ -184,6 +215,31 @@
                     </form>
                     <ul id="class-schedule-list" class="planner-list class-schedule-list" aria-label="Weekly class schedules"></ul>
                 </section>
+                <section id="reading-plan-panel" class="reading-plan-panel" aria-labelledby="reading-plan-heading">
+                    <h3 id="reading-plan-heading" class="planner-heading">Plan a book by pages</h3>
+                    <p class="planner-hint">Generate daily page ranges and uncheck a range to move it and later ranges one day later.</p>
+                    <form id="reading-plan-form" class="reading-plan-form">
+                        <label class="project-field">
+                            <span>Book's last page</span>
+                            <input id="book-total-pages" type="number" min="1" max="100000" required>
+                        </label>
+                        <label class="project-field">
+                            <span>Pages per day</span>
+                            <input id="book-pages-per-day" type="number" min="1" max="100000" required>
+                        </label>
+                        <label class="project-field">
+                            <span>Pages to skip (e.g. 12-18, 30-34)</span>
+                            <input id="book-excluded-pages" type="text" maxlength="500" placeholder="Optional">
+                        </label>
+                        <label class="project-field">
+                            <span>Start date</span>
+                            <input id="book-start-date" type="date" required>
+                        </label>
+                        <button id="generate-reading-plan" type="submit">Generate page checklist</button>
+                    </form>
+                    <p id="reading-plan-status" class="planner-hint" role="status" aria-live="polite"></p>
+                    <ul id="reading-plan-checklist" class="reading-plan-checklist" aria-label="Generated daily page plan"></ul>
+                </section>
                 <p id="target-status" class="planner-hint" role="status" aria-live="polite"></p>
             </section>
 
@@ -194,7 +250,7 @@
                         <p id="history-summary" class="planner-hint">Choose a project to see its study sessions.</p>
                     </div>
                 </header>
-                <ul id="project-history" class="planner-list project-history-list" aria-label="Project study history"></ul>
+                <ul id="project-history" class="project-history-chart" aria-label="Study hours by date"></ul>
             </section>
         </div>
     </main>

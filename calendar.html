@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Calendar | The Planner</title>
+    <script src="./theme.js"></script>
     <link href="./output.css" rel="stylesheet">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -18,6 +19,8 @@
                 <a class="page-nav-link is-active" href="calendar.html" aria-current="page">Calendar</a>
             </nav>
             <div class="data-tools">
+                <button id="theme-toggle" class="data-tool-button theme-toggle" type="button" aria-label="Toggle night theme" aria-pressed="false">Night mode</button>
+                <span id="theme-status" class="theme-status" role="status" aria-live="polite"></span>
                 <span class="data-storage-note">Saved in this browser</span>
                 <button id="export-backup" class="data-tool-button" type="button">Export backup</button>
                 <button id="choose-backup" class="data-tool-button" type="button">Import backup</button>

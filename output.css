@@ -2008,3 +2008,211 @@ body {
     gap: 0.75rem;
   }
 }
+.project-history-chart {
+  display: grid;
+  gap: 0.45rem;
+  max-height: 28rem;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+}
+.study-chart-row {
+  display: grid;
+  grid-template-columns: minmax(5.5rem, auto) minmax(3rem, 1fr) minmax(3.2rem, auto);
+  align-items: center;
+  gap: 0.6rem;
+  color: var(--secondary);
+  font-size: 0.72rem;
+}
+.study-chart-track {
+  height: 0.75rem;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--line);
+}
+.study-chart-bar {
+  display: block;
+  width: var(--bar-width);
+  min-width: 0.2rem;
+  height: 100%;
+  border-radius: inherit;
+  background: hsl(var(--project-hue) 52% 46%);
+}
+.study-chart-hours {
+  color: var(--text);
+  font-weight: 600;
+  text-align: end;
+}
+.topic-planner,
+.reading-plan-panel {
+  display: grid;
+  align-content: start;
+  gap: 0.65rem;
+}
+.topic-planner > .planner-heading,
+.topic-planner > .planner-hint,
+.reading-plan-panel > .planner-heading,
+.reading-plan-panel > .planner-hint {
+  margin: 0;
+}
+.topic-form,
+.topic-plan-form,
+.reading-plan-form {
+  display: grid;
+  align-content: start;
+  gap: 0.6rem;
+}
+.topic-form > button,
+.topic-plan-form > button,
+.reading-plan-form > button {
+  padding: 0.55rem 0.75rem;
+  border: 0;
+  border-radius: 0.5rem;
+  background: var(--primary);
+  color: white;
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.topic-outline,
+.topic-checklist,
+.reading-plan-checklist {
+  display: grid;
+  gap: 0.4rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.topic-outline-item,
+.topic-checklist-item,
+.reading-plan-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  min-width: 0;
+  padding: 0.45rem 0.55rem;
+  border: 1px solid var(--line);
+  border-radius: 0.45rem;
+  background: var(--surface);
+  font-size: 0.78rem;
+}
+.topic-outline-item {
+  margin-inline-start: var(--topic-depth, 0);
+}
+.topic-outline-item > span:first-child {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.topic-checklist-label,
+.reading-plan-label {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-width: 0;
+}
+.topic-checklist-label span,
+.reading-plan-label span {
+  overflow-wrap: anywhere;
+}
+.topic-plan-date,
+.reading-plan-date {
+  flex: 0 0 auto;
+  color: var(--secondary);
+  font-size: 0.7rem;
+}
+.topic-remove-button {
+  flex: 0 0 auto;
+  padding: 0.2rem 0.35rem;
+  border: 0;
+  background: transparent;
+  color: var(--secondary);
+  font: inherit;
+  cursor: pointer;
+}
+.reading-plan-form {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.reading-plan-form > .project-field:nth-child(3),
+.reading-plan-form > .project-field:nth-child(4),
+.reading-plan-form > button {
+  grid-column: 1 / -1;
+}
+.topic-form button:focus-visible,
+.topic-plan-form button:focus-visible,
+.reading-plan-form button:focus-visible,
+.topic-remove-button:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+.topic-planner[hidden],
+.reading-plan-panel[hidden] {
+  display: none;
+}
+@media (max-width: 420px) {
+  .reading-plan-form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.theme-status {
+  color: var(--secondary);
+  font-size: 0.68rem;
+  white-space: nowrap;
+}
+.theme-status:empty {
+  display: none;
+}
+.theme-toggle[aria-pressed="true"] {
+  border-color: var(--primary);
+  color: var(--primary);
+}
+:root[data-theme="night"] {
+  color-scheme: dark;
+  --background: #0B1120;
+  --surface: #151E2F;
+  --primary: #6366F1;
+  --secondary: #A6B0C3;
+  --text: #E2E8F0;
+  --line: #334155;
+}
+:root[data-theme="night"] .planner-entry-form input,
+:root[data-theme="night"] .planner-entry-form select,
+:root[data-theme="night"] .planner-notes-input,
+:root[data-theme="night"] .planner-time-field select,
+:root[data-theme="night"] .planner-item,
+:root[data-theme="night"] .notes-editor-input {
+  background: var(--surface);
+}
+:root[data-theme="night"] .planner-entry-form button {
+  background: var(--primary);
+}
+:root[data-theme="night"] .planner-entry-form button:hover {
+  background: #4F46E5;
+}
+:root[data-theme="night"] .study-notes-popover {
+  background: var(--surface);
+}
+:root[data-theme="night"] .calendar-day-card.is-outside-month {
+  background: #111A2A;
+}
+:root[data-theme="night"] .project-color-option,
+:root[data-theme="night"] .project-color-swatch {
+  border-color: rgba(226, 232, 240, 0.28);
+}
+:root[data-theme="night"] .page-nav-link.is-active,
+:root[data-theme="night"] .calendar-view-button[aria-pressed="true"] {
+  background: rgba(99, 102, 241, 0.2);
+}
+:root[data-theme="night"] .jalali-calendar-day:hover {
+  background: rgba(99, 102, 241, 0.2);
+}
+:root[data-theme="night"] .save-status.is-error,
+:root[data-theme="night"] .backup-status.is-error,
+:root[data-theme="night"] .calendar-status.is-error,
+:root[data-theme="night"] .planner-hint.is-error,
+:root[data-theme="night"] .notes-editor-status {
+  color: #FDA4AF;
+}

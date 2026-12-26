@@ -1177,16 +1177,54 @@ function cancelStudySessionEdit() {
     studyLogStatus.textContent = "";
 }
 
-function addSpacedRepetitionTasks(session, project) {
+function mergeStudyPageRanges(sessions) {
+    const ranges = sessions
+        .filter(session =>
+            session.planningType === "reading" &&
+            Number.isInteger(session.pagesFrom) &&
+            Number.isInteger(session.pagesTo)
+        )
+        .map(session => ({ fromPage: session.pagesFrom, toPage: session.pagesTo }))
+        .sort((a, b) => a.fromPage - b.fromPage || a.toPage - b.toPage);
+    const mergedRanges = [];
+
+    ranges.forEach(range => {
+        const previousRange = mergedRanges[mergedRanges.length - 1];
+        if (previousRange && range.fromPage <= previousRange.toPage + 1) {
+            previousRange.toPage = Math.max(previousRange.toPage, range.toPage);
+        } else {
+            mergedRanges.push(range);
+        }
+    });
+
+    return mergedRanges;
+}
+
+function scheduleSpacedRepetitionGoals(project) {
     if (
         !project.spacedRepetition ||
-        project.planningType !== "reading" ||
-        !Number.isInteger(session.pagesFrom) ||
-        !Number.isInteger(session.pagesTo)
+        project.planningType !== "reading"
     ) {
         return { count: 0, error: null };
     }
 
+    const sourceSessions = plannerData.studySessions.filter(session =>
+        session.projectId === project.id &&
+        session.planningType === "reading" &&
+        Number.isInteger(session.pagesFrom) &&
+        Number.isInteger(session.pagesTo)
+    );
+    if (sourceSessions.length === 0) {
+        return { count: 0, error: null };
+    }
+
+    const pageRanges = mergeStudyPageRanges(sourceSessions);
+    const pageDescription = pageRanges
+        .map(range => range.fromPage === range.toPage
+            ? String(range.fromPage)
+            : `${range.fromPage}-${range.toPage}`)
+        .join(", ");
+    const sourceSessionIds = new Set(sourceSessions.map(session => session.id));
     const intervals = [1, 3, 7, 14];
     const changes = [];
     try {
@@ -1202,32 +1240,54 @@ function addSpacedRepetitionTasks(session, project) {
             if (!dayData || typeof dayData !== "object" || Array.isArray(dayData)) {
                 throw new Error(`Saved planner data for ${reviewDayKey} has an invalid format.`);
             }
+            if (typeof dayData.goals === "undefined") {
+                dayData.goals = [];
+            }
+            if (!isChecklist(dayData.goals)) {
+                throw new Error(`The goal list for ${reviewDayKey} has an invalid format.`);
+            }
             if (typeof dayData.tasks === "undefined") {
                 dayData.tasks = [];
             }
             if (!isChecklist(dayData.tasks)) {
                 throw new Error(`The task list for ${reviewDayKey} has an invalid format.`);
             }
-            if (dayData.tasks.some(task =>
-                task.review &&
-                task.review.sourceSessionId === session.id &&
-                task.review.intervalDays === intervalDays
-            )) {
-                return;
-            }
-
-            const pageDescription = `pages ${session.pagesFrom}-${session.pagesTo}`;
-            dayData.tasks.push({
-                id: `${session.id}-review-${intervalDays}`,
-                text: `Review ${pageDescription} · ${project.name} (${intervalDays}-day review)`,
-                done: false,
+            const groupId = `${project.id}|${dayKey}|${intervalDays}`;
+            const existingReview = dayData.goals.find(goal =>
+                goal.review && goal.review.groupId === groupId
+            );
+            const previousRanges = existingReview && existingReview.review.pageRanges;
+            const rangesUnchanged = Array.isArray(previousRanges) &&
+                JSON.stringify(previousRanges) === JSON.stringify(pageRanges);
+            dayData.goals = dayData.goals.filter(goal =>
+                !goal.review || goal.review.groupId !== groupId
+            );
+            dayData.goals.push({
+                id: `spaced-review-${groupId}`,
+                text: `Review pages ${pageDescription} · ${project.name} (${intervalDays}-day review)`,
+                done: rangesUnchanged && existingReview.done,
                 review: {
+                    groupId,
                     projectId: project.id,
-                    sourceSessionId: session.id,
-                    intervalDays
+                    sourceDate: dayKey,
+                    sourceSessionIds: [...sourceSessionIds],
+                    intervalDays,
+                    pageRanges
                 }
             });
-            changes.push({ key, previousValue, nextValue: JSON.stringify(dayData) });
+            dayData.tasks = dayData.tasks.filter(task =>
+                !(
+                    task.review &&
+                    task.review.projectId === project.id &&
+                    sourceSessionIds.has(task.review.sourceSessionId) &&
+                    task.review.intervalDays === intervalDays
+                )
+            );
+            const nextValue = JSON.stringify(dayData);
+            if (nextValue === previousValue) {
+                return;
+            }
+            changes.push({ key, previousValue, nextValue });
         });
 
         const written = [];
@@ -1254,6 +1314,33 @@ function addSpacedRepetitionTasks(session, project) {
     } catch (error) {
         console.error("Could not schedule spaced-repetition reviews.", error);
         return { count: 0, error };
+    }
+}
+
+function scheduleCurrentDaySpacedRepetitionGoals() {
+    if (dayKey < todayKey) {
+        return;
+    }
+
+    let updated = false;
+    let hasError = false;
+    projects
+        .filter(project => project.spacedRepetition && project.planningType === "reading")
+        .forEach(project => {
+            const result = scheduleSpacedRepetitionGoals(project);
+            if (result.error) {
+                hasError = true;
+            } else if (result.count > 0) {
+                updated = true;
+            }
+        });
+    if (hasError) {
+        studyLogStatus.textContent =
+            "Study reviews couldn't be updated. Check this browser's saved data and storage settings.";
+        studyLogStatus.classList.add("is-error");
+    } else if (updated) {
+        studyLogStatus.textContent = "Spaced-repetition goals updated from today's logged page ranges.";
+        studyLogStatus.classList.remove("is-error");
     }
 }
 
@@ -1345,7 +1432,7 @@ function bindStudySessionForm() {
         const wasEditing = editingIndex >= 0;
         const reviewResult = wasEditing
             ? { count: 0, error: null }
-            : addSpacedRepetitionTasks(session, project);
+            : scheduleSpacedRepetitionGoals(project);
         editingStudySessionId = null;
         submitButton.textContent = "Log study session";
         cancelButton.hidden = true;
@@ -1803,6 +1890,7 @@ try {
 }
 
 renderStudyProjectOptions();
+scheduleCurrentDaySpacedRepetitionGoals();
 renderStudySessions();
 renderAgenda();
 renderChecklist(goalsList, plannerData.goals, "goals", "goal");
@@ -1816,6 +1904,7 @@ window.addEventListener("storage", event => {
     try {
         projects = loadProjects();
         renderStudyProjectOptions();
+        scheduleCurrentDaySpacedRepetitionGoals();
         renderStudySessions();
         renderTimelineAgenda();
         renderChecklist(goalsList, plannerData.goals, "goals", "goal");

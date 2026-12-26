@@ -75,6 +75,67 @@ function isBackupClassScheduleList(value) {
     return Array.isArray(value) && value.every(isBackupClassSchedule);
 }
 
+function isBackupTopicList(value) {
+    if (!Array.isArray(value) || !value.every(topic =>
+        topic &&
+        typeof topic.id === "string" &&
+        topic.id.length > 0 &&
+        (topic.parentId === null || typeof topic.parentId === "string") &&
+        typeof topic.name === "string" &&
+        topic.name.trim().length > 0
+    )) {
+        return false;
+    }
+
+    const topicsById = new Map(value.map(topic => [topic.id, topic]));
+    if (topicsById.size !== value.length) {
+        return false;
+    }
+    return value.every(topic => {
+        const visited = new Set([topic.id]);
+        let parentId = topic.parentId;
+        while (parentId !== null) {
+            if (!topicsById.has(parentId) || visited.has(parentId)) {
+                return false;
+            }
+            visited.add(parentId);
+            parentId = topicsById.get(parentId).parentId;
+        }
+        return true;
+    });
+}
+
+function isBackupTopicPlanList(value, topics) {
+    const topicIds = new Set(topics.map(topic => topic.id));
+    return Array.isArray(value) && value.every(plan =>
+        plan &&
+        typeof plan.id === "string" &&
+        topicIds.has(plan.topicId) &&
+        isBackupDateKey(plan.date) &&
+        typeof plan.done === "boolean"
+    );
+}
+
+function isBackupReadingPlan(value) {
+    return value &&
+        typeof value === "object" &&
+        typeof value.id === "string" &&
+        Number.isInteger(value.totalPages) &&
+        value.totalPages > 0 &&
+        Number.isInteger(value.pagesPerDay) &&
+        value.pagesPerDay > 0 &&
+        isBackupDateKey(value.startDate) &&
+        Array.isArray(value.excludedRanges) &&
+        value.excludedRanges.every(range =>
+            range &&
+            Number.isInteger(range.fromPage) &&
+            Number.isInteger(range.toPage) &&
+            range.fromPage > 0 &&
+            range.toPage >= range.fromPage &&
+            range.toPage <= value.totalPages
+        );
+}
+
 function isBackupProjectList(value) {
     return Array.isArray(value) && value.every(project =>
         project &&
@@ -119,6 +180,18 @@ function isBackupProjectList(value) {
         (
             typeof project.spacedRepetition === "undefined" ||
             typeof project.spacedRepetition === "boolean"
+        ) &&
+        (
+            typeof project.topics === "undefined" ||
+            isBackupTopicList(project.topics)
+        ) &&
+        (
+            typeof project.topicPlans === "undefined" ||
+            isBackupTopicPlanList(project.topicPlans, project.topics || [])
+        ) &&
+        (
+            typeof project.readingPlan === "undefined" ||
+            isBackupReadingPlan(project.readingPlan)
         )
     );
 }

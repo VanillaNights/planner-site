@@ -5,6 +5,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>The Planner</title>
+    <script src="./theme.js"></script>
     <link href="./output.css" rel="stylesheet">
     <!-- GOOGLE FONTS -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -24,6 +25,8 @@
                 <a class="page-nav-link" href="calendar.html">Calendar</a>
             </nav>
             <div class="data-tools">
+                <button id="theme-toggle" class="data-tool-button theme-toggle" type="button" aria-label="Toggle night theme" aria-pressed="false">Night mode</button>
+                <span id="theme-status" class="theme-status" role="status" aria-live="polite"></span>
                 <div class="data-day-picker">
                     <div class="data-day-control">
                         <span class="data-day-label">View day</span>

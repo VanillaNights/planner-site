@@ -38,6 +38,23 @@ const cancelClassScheduleEditButton = document.getElementById("cancel-class-sche
 const classScheduleList = document.getElementById("class-schedule-list");
 const historyList = document.getElementById("project-history");
 const historySummary = document.getElementById("history-summary");
+const topicPlanner = document.getElementById("topic-planner");
+const topicForm = document.getElementById("topic-form");
+const topicNameInput = document.getElementById("topic-name");
+const topicParentSelect = document.getElementById("topic-parent");
+const topicOutline = document.getElementById("topic-outline");
+const topicPlanForm = document.getElementById("topic-plan-form");
+const topicPlanTopicSelect = document.getElementById("topic-plan-topic");
+const topicPlanDateInput = document.getElementById("topic-plan-date");
+const topicChecklist = document.getElementById("topic-checklist");
+const readingPlanPanel = document.getElementById("reading-plan-panel");
+const readingPlanForm = document.getElementById("reading-plan-form");
+const readingPlanStatus = document.getElementById("reading-plan-status");
+const readingPlanChecklist = document.getElementById("reading-plan-checklist");
+const bookTotalPagesInput = document.getElementById("book-total-pages");
+const bookPagesPerDayInput = document.getElementById("book-pages-per-day");
+const bookExcludedPagesInput = document.getElementById("book-excluded-pages");
+const bookStartDateInput = document.getElementById("book-start-date");
 const projectsStatus = document.getElementById("projects-status");
 const jalaliDatePartsFormatter = new Intl.DateTimeFormat("en-US-u-ca-persian-nu-latn", {
     year: "numeric",
@@ -108,6 +125,67 @@ function isClassScheduleList(value) {
     return Array.isArray(value) && value.every(isClassSchedule);
 }
 
+function isTopicList(value) {
+    if (!Array.isArray(value) || !value.every(topic =>
+        topic &&
+        typeof topic.id === "string" &&
+        topic.id.length > 0 &&
+        (topic.parentId === null || typeof topic.parentId === "string") &&
+        typeof topic.name === "string" &&
+        topic.name.trim().length > 0
+    )) {
+        return false;
+    }
+
+    const topicsById = new Map(value.map(topic => [topic.id, topic]));
+    if (topicsById.size !== value.length) {
+        return false;
+    }
+    return value.every(topic => {
+        const visited = new Set([topic.id]);
+        let parentId = topic.parentId;
+        while (parentId !== null) {
+            if (!topicsById.has(parentId) || visited.has(parentId)) {
+                return false;
+            }
+            visited.add(parentId);
+            parentId = topicsById.get(parentId).parentId;
+        }
+        return true;
+    });
+}
+
+function isTopicPlanList(value, topics) {
+    const topicIds = new Set(topics.map(topic => topic.id));
+    return Array.isArray(value) && value.every(plan =>
+        plan &&
+        typeof plan.id === "string" &&
+        topicIds.has(plan.topicId) &&
+        isStoredDateKey(plan.date) &&
+        typeof plan.done === "boolean"
+    );
+}
+
+function isReadingPlan(value) {
+    return value &&
+        typeof value === "object" &&
+        typeof value.id === "string" &&
+        Number.isInteger(value.totalPages) &&
+        value.totalPages > 0 &&
+        Number.isInteger(value.pagesPerDay) &&
+        value.pagesPerDay > 0 &&
+        isStoredDateKey(value.startDate) &&
+        Array.isArray(value.excludedRanges) &&
+        value.excludedRanges.every(range =>
+            range &&
+            Number.isInteger(range.fromPage) &&
+            Number.isInteger(range.toPage) &&
+            range.fromPage > 0 &&
+            range.toPage >= range.fromPage &&
+            range.toPage <= value.totalPages
+        );
+}
+
 function isProjectList(value) {
     return Array.isArray(value) && value.every(project =>
         project &&
@@ -152,6 +230,18 @@ function isProjectList(value) {
         (
             typeof project.spacedRepetition === "undefined" ||
             typeof project.spacedRepetition === "boolean"
+        ) &&
+        (
+            typeof project.topics === "undefined" ||
+            isTopicList(project.topics)
+        ) &&
+        (
+            typeof project.topicPlans === "undefined" ||
+            isTopicPlanList(project.topicPlans, project.topics || [])
+        ) &&
+        (
+            typeof project.readingPlan === "undefined" ||
+            isReadingPlan(project.readingPlan)
         )
     );
 }
@@ -172,7 +262,9 @@ function readProjects() {
         planningType: project.planningType || "reading",
         targets: project.targets || {},
         classSchedules: project.classSchedules || [],
-        spacedRepetition: project.spacedRepetition === true
+        spacedRepetition: project.spacedRepetition === true,
+        topics: project.topics || [],
+        topicPlans: project.topicPlans || []
     }));
 }
 
@@ -459,6 +551,10 @@ function renderSelectedProject() {
     targetFocusInput.disabled = !hasProject;
     document.getElementById("target-date-button").disabled = !hasProject;
     renderTargetForDate();
+    topicPlanner.hidden = !project;
+    readingPlanPanel.hidden = !project || project.planningType !== "reading";
+    renderTopicPlanner();
+    renderReadingPlan();
     renderProjectHistory();
 }
 
@@ -654,6 +750,455 @@ function renderTargetForDate() {
     renderClassSchedules(project);
 }
 
+function createProjectItemId() {
+    return `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+}
+
+function getProjectTopicPath(project, topicId) {
+    const topicById = new Map(project.topics.map(topic => [topic.id, topic]));
+    const path = [];
+    let topic = topicById.get(topicId);
+    while (topic) {
+        path.unshift(topic.name);
+        topic = topic.parentId === null ? null : topicById.get(topic.parentId);
+    }
+    return path.join(" / ");
+}
+
+function getFlattenedProjectTopics(project) {
+    const childrenByParent = new Map();
+    project.topics.forEach(topic => {
+        const key = topic.parentId || "";
+        if (!childrenByParent.has(key)) {
+            childrenByParent.set(key, []);
+        }
+        childrenByParent.get(key).push(topic);
+    });
+
+    const flattened = [];
+    const visit = (parentId, depth) => {
+        (childrenByParent.get(parentId || "") || []).forEach(topic => {
+            flattened.push({ ...topic, depth });
+            visit(topic.id, depth + 1);
+        });
+    };
+    visit(null, 0);
+    return flattened;
+}
+
+function renderTopicPlanner() {
+    const project = projects.find(item => item.id === selectedProjectId);
+    const topics = project ? getFlattenedProjectTopics(project) : [];
+    topicOutline.replaceChildren();
+    topicParentSelect.replaceChildren();
+    topicPlanTopicSelect.replaceChildren();
+    topicChecklist.replaceChildren();
+
+    const parentOption = document.createElement("option");
+    parentOption.value = "";
+    parentOption.textContent = "Top level topic";
+    topicParentSelect.appendChild(parentOption);
+    const topicOption = document.createElement("option");
+    topicOption.value = "";
+    topicOption.textContent = topics.length ? "Choose a topic..." : "Add a topic first";
+    topicPlanTopicSelect.appendChild(topicOption);
+
+    topics.forEach(topic => {
+        const parentChoice = document.createElement("option");
+        parentChoice.value = topic.id;
+        parentChoice.textContent = `${"— ".repeat(topic.depth)}${topic.name}`;
+        topicParentSelect.appendChild(parentChoice);
+
+        const planChoice = document.createElement("option");
+        planChoice.value = topic.id;
+        planChoice.textContent = getProjectTopicPath(project, topic.id);
+        topicPlanTopicSelect.appendChild(planChoice);
+
+        const item = document.createElement("li");
+        const name = document.createElement("span");
+        const editButton = document.createElement("button");
+        const removeButton = document.createElement("button");
+        item.className = "topic-outline-item";
+        item.style.setProperty("--topic-depth", `${topic.depth * 1.1}rem`);
+        name.textContent = topic.name;
+        editButton.type = "button";
+        editButton.className = "topic-remove-button";
+        editButton.textContent = "Rename";
+        editButton.setAttribute("aria-label", `Rename topic ${topic.name}`);
+        editButton.addEventListener("click", () => renameProjectTopic(topic));
+        removeButton.type = "button";
+        removeButton.className = "topic-remove-button";
+        removeButton.textContent = "Remove";
+        removeButton.setAttribute("aria-label", `Remove topic ${topic.name}`);
+        removeButton.addEventListener("click", () => removeProjectTopic(topic));
+        item.append(name, editButton, removeButton);
+        topicOutline.appendChild(item);
+    });
+
+    if (!project || topics.length === 0) {
+        const emptyItem = document.createElement("li");
+        emptyItem.className = "planner-empty";
+        emptyItem.textContent = project
+            ? "Add a topic to start building this project's outline."
+            : "Select a project to create topics.";
+        topicOutline.appendChild(emptyItem);
+    }
+
+    const plans = project
+        ? project.topicPlans
+            .filter(plan => project.topics.some(topic => topic.id === plan.topicId))
+            .slice()
+            .sort((a, b) => a.date.localeCompare(b.date))
+        : [];
+    plans.forEach(plan => {
+        const item = document.createElement("li");
+        const label = document.createElement("label");
+        const checkbox = document.createElement("input");
+        const title = document.createElement("span");
+        const date = document.createElement("time");
+        const removeButton = document.createElement("button");
+        item.className = "topic-checklist-item";
+        label.className = "topic-checklist-label";
+        checkbox.type = "checkbox";
+        checkbox.checked = plan.done;
+        checkbox.addEventListener("change", () => updateTopicPlanDone(project, plan, checkbox.checked));
+        title.textContent = getProjectTopicPath(project, plan.topicId);
+        date.className = "topic-plan-date";
+        date.dateTime = plan.date;
+        date.textContent = new Date(`${plan.date}T00:00:00`).toLocaleDateString();
+        removeButton.type = "button";
+        removeButton.className = "topic-remove-button";
+        removeButton.textContent = "Remove";
+        removeButton.setAttribute("aria-label", `Remove scheduled topic ${title.textContent}`);
+        removeButton.addEventListener("click", () => removeTopicPlan(project, plan));
+        label.append(checkbox, title);
+        item.append(label, date, removeButton);
+        topicChecklist.appendChild(item);
+    });
+    if (plans.length === 0) {
+        const emptyItem = document.createElement("li");
+        emptyItem.className = "planner-empty";
+        emptyItem.textContent = topics.length
+            ? "No topics scheduled yet."
+            : "Add topics before scheduling study sessions.";
+        topicChecklist.appendChild(emptyItem);
+    }
+
+    topicForm.querySelectorAll("input, select, button").forEach(control => {
+        control.disabled = !project;
+    });
+    topicPlanForm.querySelectorAll("input, select, button").forEach(control => {
+        control.disabled = !project || topics.length === 0;
+    });
+}
+
+function saveTopicChanges(project, previousTopics, previousPlans) {
+    try {
+        saveProjects();
+        renderTopicPlanner();
+        setProjectStatus("Topic checklist saved in this browser.", false);
+        return true;
+    } catch (error) {
+        project.topics = previousTopics;
+        project.topicPlans = previousPlans;
+        console.error("Could not save project topics.", error);
+        setProjectStatus("Couldn't save project topics. Check this browser's storage settings.", true);
+        return false;
+    }
+}
+
+function renameProjectTopic(topic) {
+    const project = projects.find(item => item.id === selectedProjectId);
+    if (!project) {
+        return;
+    }
+    const name = window.prompt("Rename topic", topic.name);
+    if (name === null || !name.trim()) {
+        return;
+    }
+    const previousTopics = project.topics;
+    const previousPlans = project.topicPlans;
+    project.topics = project.topics.map(item =>
+        item.id === topic.id ? { ...item, name: name.trim() } : item
+    );
+    saveTopicChanges(project, previousTopics, previousPlans);
+}
+
+function removeProjectTopic(topic) {
+    const project = projects.find(item => item.id === selectedProjectId);
+    if (!project || !window.confirm(`Remove "${topic.name}" and all topics inside it?`)) {
+        return;
+    }
+    const topicsById = new Map(project.topics.map(item => [item.id, item]));
+    const removedIds = new Set([topic.id]);
+    let foundChild = true;
+    while (foundChild) {
+        foundChild = false;
+        project.topics.forEach(item => {
+            if (removedIds.has(item.parentId) && !removedIds.has(item.id)) {
+                removedIds.add(item.id);
+                foundChild = true;
+            }
+        });
+    }
+    if (!topicsById.has(topic.id)) {
+        return;
+    }
+    const previousTopics = project.topics;
+    const previousPlans = project.topicPlans;
+    project.topics = project.topics.filter(item => !removedIds.has(item.id));
+    project.topicPlans = project.topicPlans.filter(plan => !removedIds.has(plan.topicId));
+    saveTopicChanges(project, previousTopics, previousPlans);
+}
+
+function updateTopicPlanDone(project, plan, done) {
+    const previousTopics = project.topics;
+    const previousPlans = project.topicPlans;
+    project.topicPlans = project.topicPlans.map(item =>
+        item.id === plan.id ? { ...item, done } : item
+    );
+    saveTopicChanges(project, previousTopics, previousPlans);
+}
+
+function removeTopicPlan(project, plan) {
+    const previousTopics = project.topics;
+    const previousPlans = project.topicPlans;
+    project.topicPlans = project.topicPlans.filter(item => item.id !== plan.id);
+    saveTopicChanges(project, previousTopics, previousPlans);
+}
+
+function getReadingPlanTargets(project) {
+    const planId = project && project.readingPlan && project.readingPlan.id;
+    if (!planId) {
+        return [];
+    }
+    return Object.entries(project.targets)
+        .filter(([, target]) => target && target.planId === planId)
+        .map(([date, target]) => ({ date, target }))
+        .sort((a, b) => a.target.fromPage - b.target.fromPage);
+}
+
+function renderReadingPlan() {
+    const project = projects.find(item => item.id === selectedProjectId);
+    readingPlanChecklist.replaceChildren();
+    if (!project || project.planningType !== "reading") {
+        return;
+    }
+
+    const plan = project.readingPlan;
+    if (plan) {
+        bookTotalPagesInput.value = String(plan.totalPages);
+        bookPagesPerDayInput.value = String(plan.pagesPerDay);
+        bookStartDateInput.value = plan.startDate;
+        bookExcludedPagesInput.value = plan.excludedRanges
+            .map(range => `${range.fromPage}-${range.toPage}`)
+            .join(", ");
+    } else {
+        bookTotalPagesInput.value = "";
+        bookPagesPerDayInput.value = "";
+        bookStartDateInput.value = localDateKey(new Date());
+        bookExcludedPagesInput.value = "";
+    }
+
+    const targets = getReadingPlanTargets(project);
+    readingPlanStatus.textContent = targets.length
+        ? `${targets.length} daily page ${targets.length === 1 ? "range" : "ranges"} planned. Uncheck a range to move it and the following ranges one day later.`
+        : "Enter the book details to create a daily page checklist.";
+    targets.forEach(({ date, target }, index) => {
+        const item = document.createElement("li");
+        const label = document.createElement("label");
+        const checkbox = document.createElement("input");
+        const pages = document.createElement("span");
+        const dateLabel = document.createElement("time");
+        item.className = "reading-plan-item";
+        label.className = "reading-plan-label";
+        checkbox.type = "checkbox";
+        checkbox.checked = true;
+        checkbox.setAttribute("aria-label", `Keep pages ${target.fromPage}-${target.toPage} planned`);
+        checkbox.addEventListener("change", () => {
+            if (!checkbox.checked) {
+                postponeReadingPlanFrom(project, index);
+            }
+        });
+        pages.textContent = `Pages ${target.fromPage}-${target.toPage}`;
+        dateLabel.className = "reading-plan-date";
+        dateLabel.dateTime = date;
+        dateLabel.textContent = new Date(`${date}T00:00:00`).toLocaleDateString();
+        label.append(checkbox, pages);
+        item.append(label, dateLabel);
+        readingPlanChecklist.appendChild(item);
+    });
+}
+
+function postponeReadingPlanFrom(project, startIndex) {
+    const planTargets = getReadingPlanTargets(project);
+    const previousTargets = project.targets;
+    const nextTargets = { ...project.targets };
+    planTargets.forEach(({ date }) => delete nextTargets[date]);
+
+    const shifted = planTargets.map((entry, index) => {
+        const newDate = new Date(`${entry.date}T00:00:00`);
+        if (index >= startIndex) {
+            newDate.setDate(newDate.getDate() + 1);
+        }
+        return {
+            date: localDateKey(newDate),
+            target: entry.target
+        };
+    });
+    if (shifted.some(entry => !isStoredDateKey(entry.date))) {
+        readingPlanStatus.textContent = "That change would move a page range outside the supported date range.";
+        renderReadingPlan();
+        return;
+    }
+    const hasConflict = shifted.some(entry =>
+        Object.prototype.hasOwnProperty.call(nextTargets, entry.date)
+    );
+    if (hasConflict) {
+        readingPlanStatus.textContent = "A page range cannot be moved onto a date that already has another target. Move or remove that target first.";
+        renderReadingPlan();
+        return;
+    }
+    shifted.forEach(entry => {
+        nextTargets[entry.date] = entry.target;
+    });
+    project.targets = nextTargets;
+    try {
+        saveProjects();
+        renderReadingPlan();
+        renderTargetForDate();
+        setProjectStatus("Page plan updated in this browser.", false);
+    } catch (error) {
+        project.targets = previousTargets;
+        console.error("Could not update the page plan.", error);
+        readingPlanStatus.textContent = "Couldn't update the page plan. Check this browser's storage settings.";
+        setProjectStatus("Couldn't update the page plan. Check this browser's storage settings.", true);
+    }
+}
+
+function parseExcludedPageRanges(value, totalPages) {
+    if (!value.trim()) {
+        return [];
+    }
+    const ranges = value.split(",").map(part => {
+        const match = part.trim().match(/^(\d+)\s*-\s*(\d+)$/);
+        if (!match) {
+            return null;
+        }
+        return { fromPage: Number(match[1]), toPage: Number(match[2]) };
+    });
+    if (ranges.some(range =>
+        !range ||
+        !Number.isSafeInteger(range.fromPage) ||
+        !Number.isSafeInteger(range.toPage) ||
+        range.fromPage < 1 ||
+        range.toPage < range.fromPage ||
+        range.toPage > totalPages
+    )) {
+        return null;
+    }
+    ranges.sort((a, b) => a.fromPage - b.fromPage);
+    for (let index = 1; index < ranges.length; index += 1) {
+        if (ranges[index].fromPage <= ranges[index - 1].toPage) {
+            return null;
+        }
+    }
+    return ranges;
+}
+
+function generateReadingPlan(totalPages, pagesPerDay, startDate, excludedRanges, planId) {
+    const chunks = [];
+    let page = 1;
+    let day = new Date(`${startDate}T00:00:00`);
+    while (page <= totalPages) {
+        const exclusion = excludedRanges.find(range =>
+            page >= range.fromPage && page <= range.toPage
+        );
+        if (exclusion) {
+            page = exclusion.toPage + 1;
+            continue;
+        }
+        const startPage = page;
+        let endPage = Math.min(totalPages, page + pagesPerDay - 1);
+        const nextExclusion = excludedRanges.find(range =>
+            range.fromPage > page && range.fromPage <= endPage
+        );
+        if (nextExclusion) {
+            endPage = nextExclusion.fromPage - 1;
+        }
+        if (endPage < startPage) {
+            page += 1;
+            continue;
+        }
+        chunks.push({
+            date: localDateKey(day),
+            target: {
+                fromPage: startPage,
+                toPage: endPage,
+                focus: "",
+                planId
+            }
+        });
+        if (!isStoredDateKey(chunks[chunks.length - 1].date) || chunks.length > 10000) {
+            return null;
+        }
+        page = endPage + 1;
+        day.setDate(day.getDate() + 1);
+    }
+    return chunks;
+}
+
+function createReadingPlan(project, totalPages, pagesPerDay, startDate, excludedRanges) {
+    const planId = createProjectItemId();
+    const chunks = generateReadingPlan(totalPages, pagesPerDay, startDate, excludedRanges, planId);
+    if (!chunks || chunks.length === 0) {
+        readingPlanStatus.textContent = "No pages remain to plan, or the plan would be too large.";
+        return;
+    }
+    const previousTargets = project.targets;
+    const previousPlan = project.readingPlan;
+    const nextTargets = { ...project.targets };
+    if (previousPlan) {
+        Object.keys(nextTargets).forEach(date => {
+            if (nextTargets[date] && nextTargets[date].planId === previousPlan.id) {
+                delete nextTargets[date];
+            }
+        });
+    }
+    const collisions = chunks.filter(chunk =>
+        Object.prototype.hasOwnProperty.call(nextTargets, chunk.date)
+    );
+    if (collisions.length > 0 && !window.confirm(
+        `This plan will replace ${collisions.length} existing daily target(s). Continue?`
+    )) {
+        readingPlanStatus.textContent = "Page plan generation cancelled.";
+        return;
+    }
+    chunks.forEach(chunk => {
+        nextTargets[chunk.date] = chunk.target;
+    });
+    project.targets = nextTargets;
+    project.readingPlan = {
+        id: planId,
+        totalPages,
+        pagesPerDay,
+        startDate,
+        excludedRanges
+    };
+    try {
+        saveProjects();
+        renderReadingPlan();
+        renderTargetForDate();
+        setProjectStatus("Daily page checklist generated in this browser.", false);
+    } catch (error) {
+        project.targets = previousTargets;
+        project.readingPlan = previousPlan;
+        console.error("Could not generate the page plan.", error);
+        readingPlanStatus.textContent = "Couldn't generate the page plan. Check this browser's storage settings.";
+        setProjectStatus("Couldn't generate the page plan. Check this browser's storage settings.", true);
+    }
+}
+
 function createEmptyHistoryMessage(message) {
     const emptyItem = document.createElement("li");
     emptyItem.className = "planner-empty";
@@ -682,7 +1227,10 @@ function readProjectSessions(projectId) {
                     session &&
                     session.projectId === projectId &&
                     typeof session.startTime === "string" &&
-                    typeof session.endTime === "string"
+                    /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(session.startTime) &&
+                    typeof session.endTime === "string" &&
+                    /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(session.endTime) &&
+                    session.endTime > session.startTime
                 ) {
                     sessions.push({ ...session, day: match[1] });
                 }
@@ -697,15 +1245,6 @@ function readProjectSessions(projectId) {
     );
 }
 
-function formatSessionDuration(session) {
-    const [startHour, startMinute] = session.startTime.split(":").map(Number);
-    const [endHour, endMinute] = session.endTime.split(":").map(Number);
-    const minutes = endHour * 60 + endMinute - (startHour * 60 + startMinute);
-    const hours = Math.floor(minutes / 60);
-    const remainder = minutes % 60;
-    return hours && remainder ? `${hours}h ${remainder}m` : hours ? `${hours}h` : `${remainder}m`;
-}
-
 function renderProjectHistory() {
     historyList.replaceChildren();
     const project = projects.find(item => item.id === selectedProjectId);
@@ -716,42 +1255,50 @@ function renderProjectHistory() {
     }
 
     const sessions = readProjectSessions(project.id);
-    historySummary.textContent = sessions.length
-        ? `${sessions.length} ${sessions.length === 1 ? "session" : "sessions"} recorded`
-        : "No study sessions recorded yet.";
-
     if (sessions.length === 0) {
+        historySummary.textContent = "No study sessions recorded yet.";
         createEmptyHistoryMessage("Study sessions for this project will appear here.");
         return;
     }
 
+    const minutesByDay = new Map();
     sessions.forEach(session => {
-        const item = document.createElement("li");
-        const time = document.createElement("time");
-        const details = document.createElement("span");
-        const date = document.createElement("span");
-        const description = document.createElement("span");
-        const pages = (session.planningType || "reading") === "reading" &&
-            Number.isInteger(session.pagesFrom) &&
-            Number.isInteger(session.pagesTo)
-            ? `Pages ${session.pagesFrom}-${session.pagesTo}. `
-            : "";
-        const sessionDate = new Date(`${session.day}T00:00:00`);
-
-        item.className = "planner-item project-history-item";
-        item.style.setProperty("--project-hue", project.hue);
-        time.className = "planner-agenda-time";
-        time.dateTime = session.startTime;
-        time.textContent = `${session.startTime}-${session.endTime}`;
-        details.className = "project-history-details";
-        date.className = "project-history-date";
-        date.textContent = `${sessionDate.toLocaleDateString()} · ${formatSessionDuration(session)}`;
-        description.className = "project-history-note";
-        description.textContent = `${pages}${session.notes || ""}`;
-        details.append(date, description);
-        item.append(time, details);
-        historyList.appendChild(item);
+        const [startHour, startMinute] = session.startTime.split(":").map(Number);
+        const [endHour, endMinute] = session.endTime.split(":").map(Number);
+        const duration = endHour * 60 + endMinute - (startHour * 60 + startMinute);
+        minutesByDay.set(session.day, (minutesByDay.get(session.day) || 0) + duration);
     });
+    const totalMinutes = [...minutesByDay.values()].reduce((total, minutes) => total + minutes, 0);
+    const totalHours = (totalMinutes / 60).toFixed(2);
+    historySummary.textContent =
+        `${totalHours} total study hours · ${sessions.length} ${sessions.length === 1 ? "session" : "sessions"} · ` +
+        `${minutesByDay.size} ${minutesByDay.size === 1 ? "study day" : "study days"}`;
+    const largestDay = Math.max(...minutesByDay.values());
+
+    [...minutesByDay.entries()]
+        .sort(([dateA], [dateB]) => dateA.localeCompare(dateB))
+        .forEach(([day, minutes]) => {
+            const item = document.createElement("li");
+            const date = document.createElement("time");
+            const track = document.createElement("span");
+            const bar = document.createElement("span");
+            const hours = document.createElement("span");
+            const sessionDate = new Date(`${day}T00:00:00`);
+            item.className = "study-chart-row";
+            date.dateTime = day;
+            date.textContent = sessionDate.toLocaleDateString();
+            track.className = "study-chart-track";
+            track.setAttribute("aria-hidden", "true");
+            bar.className = "study-chart-bar";
+            bar.style.setProperty("--bar-width", `${Math.max(3, (minutes / largestDay) * 100)}%`);
+            bar.style.setProperty("--project-hue", project.hue);
+            track.appendChild(bar);
+            hours.className = "study-chart-hours";
+            hours.textContent = `${(minutes / 60).toFixed(2)} h`;
+            item.setAttribute("aria-label", `${date.textContent}: ${hours.textContent}`);
+            item.append(date, track, hours);
+            historyList.appendChild(item);
+        });
 }
 
 projectSelect.addEventListener("change", () => {
@@ -771,6 +1318,7 @@ document.getElementById("new-project-button").addEventListener("click", () => {
 
 projectPlanningTypeSelect.addEventListener("change", () => {
     spacedRepetitionField.hidden = projectPlanningTypeSelect.value !== "reading";
+    readingPlanPanel.hidden = !selectedProjectId || projectPlanningTypeSelect.value !== "reading";
 });
 targetDateInput.addEventListener("change", renderTargetForDate);
 projectPlanningTypeSelect.addEventListener("change", () => {
@@ -783,6 +1331,77 @@ targetFocusInput.addEventListener("input", () => targetFocusInput.setCustomValid
         targetPageFromInput.setCustomValidity("");
         targetPageToInput.setCustomValidity("");
     });
+});
+
+topicForm.addEventListener("submit", event => {
+    event.preventDefault();
+    const project = projects.find(item => item.id === selectedProjectId);
+    const name = topicNameInput.value.trim();
+    if (!project || !name) {
+        return;
+    }
+    const parentId = topicParentSelect.value || null;
+    if (parentId && !project.topics.some(topic => topic.id === parentId)) {
+        setProjectStatus("Choose a valid parent topic.", true);
+        return;
+    }
+    const previousTopics = project.topics;
+    const previousPlans = project.topicPlans;
+    project.topics = [...project.topics, {
+        id: createProjectItemId(),
+        parentId,
+        name
+    }];
+    if (saveTopicChanges(project, previousTopics, previousPlans)) {
+        topicNameInput.value = "";
+        topicParentSelect.value = "";
+    }
+});
+
+topicPlanForm.addEventListener("submit", event => {
+    event.preventDefault();
+    const project = projects.find(item => item.id === selectedProjectId);
+    const topicId = topicPlanTopicSelect.value;
+    const date = topicPlanDateInput.value;
+    if (!project || !project.topics.some(topic => topic.id === topicId) || !isStoredDateKey(date)) {
+        setProjectStatus("Choose a topic and a valid study date.", true);
+        return;
+    }
+    const previousTopics = project.topics;
+    const previousPlans = project.topicPlans;
+    project.topicPlans = [...project.topicPlans, {
+        id: createProjectItemId(),
+        topicId,
+        date,
+        done: false
+    }];
+    if (saveTopicChanges(project, previousTopics, previousPlans)) {
+        topicPlanDateInput.value = date;
+    }
+});
+
+readingPlanForm.addEventListener("submit", event => {
+    event.preventDefault();
+    const project = projects.find(item => item.id === selectedProjectId);
+    const totalPages = Number(bookTotalPagesInput.value);
+    const pagesPerDay = Number(bookPagesPerDayInput.value);
+    const startDate = bookStartDateInput.value;
+    const excludedRanges = parseExcludedPageRanges(bookExcludedPagesInput.value, totalPages);
+    if (!project || project.planningType !== "reading") {
+        readingPlanStatus.textContent = "Save this project with the Reading planning style first.";
+        return;
+    }
+    if (!Number.isSafeInteger(totalPages) || totalPages < 1 || totalPages > 100000 ||
+        !Number.isSafeInteger(pagesPerDay) || pagesPerDay < 1 || pagesPerDay > 100000 ||
+        !isStoredDateKey(startDate)) {
+        readingPlanStatus.textContent = "Enter a valid book page count, daily page target, and start date.";
+        return;
+    }
+    if (excludedRanges === null) {
+        readingPlanStatus.textContent = "Enter skipped pages as non-overlapping ranges within the book, such as 12-18, 30-34.";
+        return;
+    }
+    createReadingPlan(project, totalPages, pagesPerDay, startDate, excludedRanges);
 });
 
 projectForm.addEventListener("submit", event => {
@@ -802,13 +1421,18 @@ projectForm.addEventListener("submit", event => {
         spacedRepetition: projectPlanningTypeSelect.value === "reading" &&
             projectSpacedRepetitionInput.checked,
         targets: {},
-        classSchedules: []
+        classSchedules: [],
+        topics: [],
+        topicPlans: []
     };
     const existingIndex = projects.findIndex(item => item.id === selectedProjectId);
     const previousProject = existingIndex >= 0 ? projects[existingIndex] : null;
     if (existingIndex >= 0) {
         project.targets = projects[existingIndex].targets;
         project.classSchedules = projects[existingIndex].classSchedules || [];
+        project.topics = projects[existingIndex].topics || [];
+        project.topicPlans = projects[existingIndex].topicPlans || [];
+        project.readingPlan = projects[existingIndex].readingPlan;
         projects[existingIndex] = project;
     } else {
         projects.push(project);
@@ -1053,6 +1677,8 @@ try {
     projects = readProjects();
     targetDateInput.value = localDateKey(new Date());
     targetDateInput.dispatchEvent(new Event("change"));
+    topicPlanDateInput.value = localDateKey(new Date());
+    bookStartDateInput.value = localDateKey(new Date());
     resetClassScheduleForm();
     renderProjectOptions();
     setProjectStatus(
